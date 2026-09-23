@@ -31,15 +31,27 @@ export const HOME_DOC = 'home'
  *
  * Deliberately NOT the entrance's themes. Those are grounds for a whole
  * dashboard to sit on all day; these are one moment on the way past, and
- * every one of them is dark with a metal in it -- which is what makes the
- * threshold read as the front of something rather than as another screen.
+ * every one of them has a metal in it -- which is what makes the threshold
+ * read as the front of something rather than as another screen.
  *
  * `ground` is the whole backdrop rather than one colour, because the depth
  * is the effect: a flat fill with a wordmark on it looks like a login page.
+ *
+ * `dark` is what the room is made of, and everything that has to stay
+ * readable on it is derived from that one flag rather than listed nine
+ * times -- see `homeVars`. The same trick the entrance's own themes use
+ * (`themeVars` in lib/entranceThemes.js), and for the same reason: a
+ * palette that has to name its own text colours is a palette somebody adds
+ * without one.
+ *
+ * LIGHT IS NOT THE ABSENCE OF DARK. A pale threshold is only luxurious if
+ * the metal still reads as metal, so the light grounds are warm off-whites
+ * with real ink on them -- never white with grey text, which is a form.
  */
 export const HOME_ACCENTS = [
   {
     value: 'champagne',
+    dark: true,
     label: 'Champagne',
     hint: 'Warm gold on near-black. The default.',
     ground: 'radial-gradient(ellipse at 50% 35%, #16130d 0%, #08070a 62%, #050507 100%)',
@@ -52,6 +64,7 @@ export const HOME_ACCENTS = [
   },
   {
     value: 'platinum',
+    dark: true,
     label: 'Platinum',
     hint: 'Cool silver on graphite. Quieter than gold.',
     ground: 'radial-gradient(ellipse at 50% 35%, #12151a 0%, #08090c 62%, #050608 100%)',
@@ -64,6 +77,7 @@ export const HOME_ACCENTS = [
   },
   {
     value: 'emerald',
+    dark: true,
     label: 'Emerald',
     hint: 'Deep green with a gold thread.',
     ground: 'radial-gradient(ellipse at 50% 35%, #07170f 0%, #040b08 62%, #030605 100%)',
@@ -76,6 +90,7 @@ export const HOME_ACCENTS = [
   },
   {
     value: 'sapphire',
+    dark: true,
     label: 'Sapphire',
     hint: 'Deep blue, with a cold highlight.',
     ground: 'radial-gradient(ellipse at 50% 35%, #0a1020 0%, #05080f 62%, #03050a 100%)',
@@ -88,6 +103,7 @@ export const HOME_ACCENTS = [
   },
   {
     value: 'onyx',
+    dark: true,
     label: 'Onyx',
     hint: 'Black on black. Nothing but the name.',
     ground: 'radial-gradient(ellipse at 50% 35%, #131313 0%, #070707 62%, #040404 100%)',
@@ -98,6 +114,64 @@ export const HOME_ACCENTS = [
     grid: 'rgba(255, 255, 255, 0.04)',
     sub: 'rgba(255, 255, 255, 0.40)',
   },
+
+  // --- and the same room with the lights on ------------------------------
+  {
+    value: 'whitegold',
+    label: 'White gold',
+    dark: false,
+    hint: 'Warm off-white with gold. Light, and still an occasion.',
+    ground: 'radial-gradient(ellipse at 50% 30%, #fffdf7 0%, #f7f0e3 58%, #efe5d3 100%)',
+    orbA: 'rgba(198, 158, 88, 0.30)',
+    orbB: 'rgba(224, 206, 174, 0.55)',
+    rule: 'rgba(166, 124, 56, 0.75)',
+    sheen: 'rgba(214, 170, 84, 1)',
+    grid: 'rgba(146, 110, 52, 0.05)',
+    ink: '#2f2617',
+    sub: 'rgba(85, 68, 40, 0.62)',
+  },
+  {
+    value: 'pearl',
+    label: 'Pearl',
+    dark: false,
+    hint: 'Cool white with silver. The quietest of them.',
+    ground: 'radial-gradient(ellipse at 50% 30%, #ffffff 0%, #f2f4f8 58%, #e7ebf1 100%)',
+    orbA: 'rgba(148, 163, 184, 0.28)',
+    orbB: 'rgba(191, 205, 222, 0.5)',
+    rule: 'rgba(100, 116, 139, 0.7)',
+    sheen: 'rgba(148, 163, 184, 1)',
+    grid: 'rgba(71, 85, 105, 0.05)',
+    ink: '#1e293b',
+    sub: 'rgba(51, 65, 85, 0.6)',
+  },
+  {
+    value: 'blush',
+    label: 'Blush',
+    dark: false,
+    hint: 'Pale rose with rose gold.',
+    ground: 'radial-gradient(ellipse at 50% 30%, #fffaf8 0%, #f9ece8 58%, #f2ded8 100%)',
+    orbA: 'rgba(200, 132, 112, 0.28)',
+    orbB: 'rgba(232, 196, 186, 0.55)',
+    rule: 'rgba(180, 108, 88, 0.7)',
+    sheen: 'rgba(206, 138, 116, 1)',
+    grid: 'rgba(150, 90, 74, 0.05)',
+    ink: '#3b2520',
+    sub: 'rgba(104, 62, 52, 0.6)',
+  },
+  {
+    value: 'sandstone',
+    label: 'Sandstone',
+    dark: false,
+    hint: 'Warm stone with bronze. The heaviest of the light ones.',
+    ground: 'radial-gradient(ellipse at 50% 30%, #fbf7ef 0%, #efe7d8 58%, #e2d7c3 100%)',
+    orbA: 'rgba(150, 113, 64, 0.26)',
+    orbB: 'rgba(206, 186, 152, 0.55)',
+    rule: 'rgba(124, 94, 52, 0.72)',
+    sheen: 'rgba(168, 128, 70, 1)',
+    grid: 'rgba(110, 84, 48, 0.05)',
+    ink: '#2b2419',
+    sub: 'rgba(80, 66, 44, 0.62)',
+  },
 ]
 
 export const DEFAULT_ACCENT = 'champagne'
@@ -106,11 +180,6 @@ export const DEFAULT_ACCENT = 'champagne'
 export const HOLD_MIN = 800
 export const HOLD_MAX = 6000
 export const HOLD_DEFAULT = 2100
-
-/** How big the mark may be drawn above the name. */
-export const MARK_MIN = 40
-export const MARK_MAX = 220
-export const MARK_DEFAULT = 84
 
 export const DEFAULT_HOME = {
   // On by default, so an account that never opens this panel still gets a
@@ -124,9 +193,9 @@ export const DEFAULT_HOME = {
   // The group's mark. Blank draws the name alone, which is a perfectly
   // good threshold and the one most accounts will leave it at.
   logoUrl: '',
-  logoSize: MARK_DEFAULT,
+  logoSize: 84,
   accent: DEFAULT_ACCENT,
-  holdMs: HOLD_DEFAULT,
+  durationMs: HOLD_DEFAULT,
 }
 
 const num = (value) => (value === null || value === undefined || value === '' ? NaN : Number(value))
@@ -151,6 +220,7 @@ export function accentOf(home) {
  */
 export function homeVars(accent) {
   const a = accent || HOME_ACCENTS[0]
+  const dark = isDark(a)
   return {
     '--home-ground': a.ground,
     '--home-orb-a': a.orbA,
@@ -159,7 +229,37 @@ export function homeVars(accent) {
     '--home-sheen': a.sheen,
     '--home-grid': a.grid,
     '--home-sub': a.sub,
+
+    // Everything below follows from `dark` rather than being listed on
+    // every palette. Nine colours per accent is nine chances to add one
+    // without them -- and the one that gets forgotten is always a text
+    // colour, which is the one that makes a screen unreadable rather than
+    // ugly.
+    '--home-ink': a.ink || (dark ? '#ffffff' : '#1c1917'),
+
+    // The tiles. A translucent white card is invisible on a white ground,
+    // so a light room gets a real surface and a real shadow instead of a
+    // film over nothing.
+    '--home-tile': dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(255, 255, 255, 0.78)',
+    '--home-tile-hover': dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(255, 255, 255, 0.95)',
+    '--home-tile-edge': dark ? 'rgba(255, 245, 224, 0.10)' : 'rgba(23, 20, 14, 0.08)',
+    '--home-tile-edge-hover': dark ? 'rgba(255, 224, 160, 0.30)' : 'rgba(23, 20, 14, 0.18)',
+    '--home-tile-shadow': dark
+      ? '0 24px 60px -20px rgba(212, 175, 110, 0.35)'
+      : '0 22px 50px -22px rgba(60, 46, 24, 0.45)',
+
+    // The chrome: field surfaces, the muted line under a name, the icon
+    // square behind an emoji.
+    '--home-field': dark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.85)',
+    '--home-edge': dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(23, 20, 14, 0.12)',
+    '--home-muted': a.sub,
+    '--home-faint': dark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(40, 32, 20, 0.55)',
   }
+}
+
+/** Is this palette a dark room? Absent means yes -- all the first ones were. */
+export function isDark(accent) {
+  return accent?.dark !== false
 }
 
 /** Is there a threshold to play at all? Absent means yes. */
@@ -185,16 +285,18 @@ export function resolveHome(home, houseEntrance, envName = '', envTagline = '') 
   }
 }
 
-/** How long it holds, clamped so nobody can lock the way in for a minute. */
+/**
+ * How long it holds, clamped so nobody can lock the way in for a minute.
+ *
+ * Read from `durationMs` -- the SAME field a dashboard's entrance uses for
+ * the same thing. The way in is an entrance document like any other (see
+ * EntrancePanel, which edits both), and a second name for one number would
+ * be a field an admin sets in one editor and cannot find in the other.
+ */
 export function homeHold(home) {
-  return clamp(home?.holdMs, HOLD_MIN, HOLD_MAX, HOLD_DEFAULT)
-}
-
-/** How tall the mark is drawn, and what to ask the image host for. */
-export function markBox(home) {
-  const height = clamp(home?.logoSize, MARK_MIN, MARK_MAX, MARK_DEFAULT)
-  const maxWidth = Math.round(height * 2.7)
-  // Twice the drawn width: this is the first thing anybody sees and every
-  // screen worth impressing is a retina one.
-  return { height, maxWidth, request: Math.min(1600, maxWidth * 2) }
+  // `holdMs` is what this field was called before the two entrances shared
+  // one editor. Read as a fallback so an account that set it then still
+  // holds for as long as it asked.
+  const asked = home?.durationMs ?? home?.holdMs
+  return clamp(asked, HOLD_MIN, HOLD_MAX, HOLD_DEFAULT)
 }

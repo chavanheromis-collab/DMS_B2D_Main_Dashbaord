@@ -352,13 +352,17 @@ test('a calculated column picks a widget’s filter rather than spelling it', ()
 
 test('the screens that evaluate install the set, and the columns follow it', () => {
   const dash = read('pages/Dashboard.jsx')
-  const installed = dash.indexOf('const namedFilters = useNamedFilters(allPages)')
+  // This dashboard's filters and whichever it borrows -- see
+  // `filterPagesFor` in lib/membership.js and membership.test.js.
+  const installed = dash.indexOf('const namedFilters = useNamedFilters(filterPages)')
   assert.ok(installed >= 0)
+  assert.ok(dash.includes('filterPagesFor(allPages, spaces, spaceId)'))
   assert.ok(installed < dash.indexOf('const computedByRef = useMemo('), 'before the columns are worked out')
   assert.ok(dash.includes('}, [editedByRef, sourcesById, dateOrder, namedFilters])'))
 
   const admin = read('pages/Admin.jsx')
   assert.ok(admin.includes('const namedFilters = useNamedFilters(livePages)'))
+  assert.ok(admin.includes('filterPagesFor(allPages, spaces, spaceId).map('))
   // The page being edited counts as it stands, unsaved.
   assert.ok(admin.includes('{ ...p, widgets: draft.widgets || [] }'))
 

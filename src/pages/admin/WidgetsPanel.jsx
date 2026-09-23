@@ -91,7 +91,14 @@ import {
 import ConditionBuilder, { OperatorValue } from './ConditionBuilder.jsx'
 import VisibilityEditor from './VisibilityEditor.jsx'
 import { visibilityCount } from '../../lib/visibility'
-import { conditionCount, emptyRowCondition } from '../../lib/rowConditions'
+import {
+  MULTI_TAB_TYPES,
+  conditionCount,
+  defaultScope,
+  emptyRowCondition,
+  offersScope,
+  widgetTabs,
+} from '../../lib/rowConditions'
 import BlendEditor from './BlendEditor.jsx'
 import FlowEditor, { FlowBlendEditor, flowIsBlended } from './FlowEditor.jsx'
 import { DEFAULT_FLOW, DEFAULT_FLOW_LEVEL } from '../../lib/flow'
@@ -584,7 +591,28 @@ export default function WidgetsPanel({
                   <ConditionBuilder
                     conditions={widget.rowConditions || []}
                     match={widget.rowMatch === 'any' ? 'any' : 'all'}
-                    tabs={[widget.tab]}
+                    // A widget handed every tab's rows can be ruled on any
+                    // of the tabs it reads; the rest draw one tab.
+                    tabs={MULTI_TAB_TYPES.includes(widget.type) ? widgetTabs(widget) : [widget.tab]}
+                    // Whole widget, or only one tab's data. On a blend the
+                    // choice means something only for a column the blend
+                    // brought in -- a column of this tab reads the same
+                    // before the join as after -- and "that tab" is the
+                    // blend's. See `blendSplit`.
+                    scope={
+                      offersScope(widget)
+                        ? {
+                            fallback: defaultScope(widget),
+                            applies: (c) =>
+                              !widgetIsBlended(widget) ||
+                              (!!c?.column && !(tabHeaders?.[widget.tab] || []).includes(c.column) && cols.includes(c.column)),
+                            tabOf: (c) =>
+                              widgetIsBlended(widget) && !(tabHeaders?.[widget.tab] || []).includes(c?.column)
+                                ? widget.blend?.ref
+                                : c?.tab || widget.tab,
+                          }
+                        : null
+                    }
                     // A blended row is a row of THIS tab carrying extra
                     // columns, not a row of two tabs at once -- so the
                     // condition still names widget.tab, and what changes is
@@ -608,7 +636,23 @@ export default function WidgetsPanel({
                       <>
                         {' '}
                         Each condition can use either tab's columns — the left tab's own, or the ones brought in by
-                        the blend below.
+                        the blend below. For a brought-in column, choose <strong>Whole widget</strong> to drop rows
+                        that don't match after the join, or <strong>Only that tab's data</strong> to narrow the
+                        blended tab first and keep every row of this one.
+                      </>
+                    )}
+                    {!widgetIsBlended(widget) && offersScope(widget) && (
+                      <>
+                        {' '}
+                        This widget reads several tabs. <strong>Only that tab's data</strong> narrows the tab the
+                        condition names; <strong>Whole widget</strong> narrows every tab it reads that has that column.
+                      </>
+                    )}
+                    {offersScope(widget) && widget.rowMatch === 'any' && (
+                      <>
+                        {' '}
+                        With “ANY of these”, the choice is made within each group: the conditions that narrow one tab
+                        are OR-ed together, and the whole-widget ones together.
                       </>
                     )}
                   </p>

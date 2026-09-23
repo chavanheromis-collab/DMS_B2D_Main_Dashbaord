@@ -220,8 +220,10 @@ test('a page whose dashboard was deleted is shown, and said to be odd', () => {
 })
 
 test('the panel asks for every dashboard, not the one being administered', () => {
-  assert.ok(panel.includes('const { spaces } = useSpace()'))
-  assert.ok(panel.includes("import { pagesBySpace } from '../../lib/spaces'"))
+  // Every dashboard, for laying the directory out the way the sidebar
+  // nests it -- and the one being administered, for its own people.
+  assert.ok(panel.includes('const { spaces, spaceId } = useSpace()'))
+  assert.ok(panel.includes("import { DEFAULT_SPACE_NAME, pagesBySpace, spaceOf } from '../../lib/spaces'"))
 })
 
 test('the access list is grouped by the SAME function the sidebar groups by', () => {

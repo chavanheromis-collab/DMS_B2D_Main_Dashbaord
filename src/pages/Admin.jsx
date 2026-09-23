@@ -8,6 +8,7 @@ import { EMPTY_LAYOUT, PAGES } from '../lib/config'
 import { buildLabelMap, makeRef, refLabel } from '../lib/refs'
 import { migrateLegacy, newPageId, sortPages } from '../lib/workspace'
 import { inSpace, stampSpace } from '../lib/spaces'
+import { filterPagesFor, sourcesFor } from '../lib/membership'
 import { useSpace } from '../context/SpaceContext.jsx'
 import { normalizeControls } from '../lib/pageControls'
 import { computedFor, computedHeaders } from '../lib/computed'
@@ -51,7 +52,7 @@ export default function Admin() {
   const { spaceId, spaces } = useSpace()
   const [allSources, setSources] = useState([])
   const [allPages, setPages] = useState([])
-  const sources = useMemo(() => inSpace(allSources, spaceId), [allSources, spaceId])
+  const sources = useMemo(() => sourcesFor(allSources, spaceId), [allSources, spaceId])
   const pages = useMemo(() => inSpace(allPages, spaceId), [allPages, spaceId])
   const [pageId, setPageId] = useState('')
   const [section, setSection] = useState('sources')
@@ -146,9 +147,14 @@ export default function Admin() {
   // Every widget's named filters -- with the page being edited as it stands
   // in the editor, so a filter named a moment ago can be picked before the
   // layout is published. See lib/namedFilters.js.
+  // Only the pages this dashboard may borrow filters from -- its own, and
+  // whichever dashboards an admin has chosen. See `filterPagesFor`.
   const livePages = useMemo(
-    () => allPages.map((p) => (p.id === page?.id ? { ...p, widgets: draft.widgets || [] } : p)),
-    [allPages, page?.id, draft.widgets]
+    () =>
+      filterPagesFor(allPages, spaces, spaceId).map((p) =>
+        p.id === page?.id ? { ...p, widgets: draft.widgets || [] } : p
+      ),
+    [allPages, spaces, spaceId, page?.id, draft.widgets]
   )
   const namedFilters = useNamedFilters(livePages)
 
@@ -160,8 +166,27 @@ export default function Admin() {
   // --- Writes ------------------------------------------------------------
   // Stamped with the dashboard being administered, so a sheet connected
   // here belongs here and not to whichever dashboard happens to be first.
-  const saveSource = (source) =>
-    setDoc(doc(db, 'dataSources', source.id), stripUndefined(stampSpace(source, spaceId)), { merge: true })
+  //
+  // Only when it has no dashboard yet. A connection another dashboard has
+  // lent this one is still THAT dashboard's: re-stamping it on save would
+  // quietly move it here and take it away from its owner.
+  //
+  // `sharedWith` is never written from here. A source card edits a DRAFT,
+  // and a draft opened before the source was shared still carries the old
+  // list -- saving it would quietly un-share. Sharing has its own write,
+  // below, and a merge that leaves the field out leaves it alone.
+  const saveSource = (source) => {
+    const rest = { ...source }
+    delete rest.sharedWith
+    return setDoc(
+      doc(db, 'dataSources', source.id),
+      stripUndefined(rest.space ? rest : stampSpace(rest, spaceId)),
+      { merge: true }
+    )
+  }
+  // Which other dashboards may use this connection. See `sourcesFor`.
+  const shareSource = (id, sharedWith) =>
+    setDoc(doc(db, 'dataSources', id), { sharedWith }, { merge: true })
   const deleteSource = (id) => deleteDoc(doc(db, 'dataSources', id))
 
   async function savePage(next) {
@@ -272,7 +297,7 @@ export default function Admin() {
         <div className="card">
           {section === 'sources' && (
             <>
-              <DataSourcesPanel sources={sources} pages={pages} onSave={saveSource} onDelete={deleteSource} />
+              <DataSourcesPanel sources={sources} pages={pages} onSave={saveSource} onDelete={deleteSource} onShare={shareSource} />
               <MigrationCard sources={sources} pages={pages} />
             </>
           )}
@@ -334,13 +359,13 @@ export default function Admin() {
             />
           )}
 
-          {/* ALL of them, not the space being administered. Access is
-              granted per page across the whole account -- somebody's rights
-              do not stop at the dashboard an admin happens to have open --
-              and a panel that showed one space's pages would quietly hide
-              every grant that mattered on the others. */}
+          {/* Both: this dashboard's pages for its own people, and every page
+              for the directory view, where a person's rights across all
+              dashboards are seen at once -- a panel that could only show one
+              dashboard would hide every grant that mattered on the others.
+              See the two views at the top of UsersPanel. */}
           {section === 'users' && (
-            <UsersPanel pages={allPages} tabHeaders={tabHeaders} labelFor={labelFor} />
+            <UsersPanel pages={pages} allPages={allPages} tabHeaders={tabHeaders} labelFor={labelFor} />
           )}
 
           {section === 'spaces' && <SpacesPanel pages={allPages} sources={allSources} />}

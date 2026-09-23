@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Database, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Database, Link2, Plus, RefreshCw, Save, Share2, Trash2 } from 'lucide-react'
+import { useSpace } from '../../context/SpaceContext.jsx'
+import { DEFAULT_SPACE, DEFAULT_SPACE_NAME, spaceOf } from '../../lib/spaces'
+import { isBorrowedSource, withSpace, withoutSpace } from '../../lib/membership'
 import { extractSheetId } from '../../lib/config'
 import { fetchSpreadsheetTabs, syncSource } from '../../lib/sheetsApi'
 import { emptySource } from '../../lib/workspace'
@@ -19,7 +22,10 @@ import ComputedColumns from './ComputedColumns.jsx'
  * refuses to read a tab that isn't ticked here, so an unticked tab can't be
  * reached even by crafting a request by hand.
  */
-export default function DataSourcesPanel({ sources, pages, onSave, onDelete }) {
+export default function DataSourcesPanel({ sources, pages, onSave, onDelete, onShare }) {
+  const { spaces, spaceId } = useSpace()
+  const nameOf = (id) => spaces.find((sp) => sp.id === id)?.name || (id === DEFAULT_SPACE ? DEFAULT_SPACE_NAME : id)
+  const others = spaces.filter((sp) => sp.id !== spaceId)
   const { getIdToken } = useAuth()
   const [syncingAll, setSyncingAll] = useState(false)
   const [allReport, setAllReport] = useState(null)
@@ -150,16 +156,42 @@ export default function DataSourcesPanel({ sources, pages, onSave, onDelete }) {
       )}
 
       <div className="space-y-3">
-        {sources.map((source) => (
-          <SourceCard
-            key={source.id}
-            source={source}
-            usedBy={pages.filter((p) => (p.sourceIds || []).includes(source.id))}
-            onSave={onSave}
-            onDelete={onDelete}
-            onReport={report}
-          />
-        ))}
+        {sources.map((source) => {
+          const usedBy = pages.filter((p) => (p.sourceIds || []).includes(source.id))
+          // Lent by another dashboard: shown, usable by this dashboard's
+          // pages, but edited where it belongs. See `sourcesFor`.
+          if (isBorrowedSource(source, spaceId)) {
+            return (
+              <BorrowedSource
+                key={source.id}
+                source={source}
+                owner={nameOf(spaceOf(source))}
+                usedBy={usedBy}
+                onStop={() => {
+                  const warn = usedBy.length
+                    ? `${usedBy.length} page${usedBy.length === 1 ? '' : 's'} here read from “${source.name}” and will stop showing its data. `
+                    : ''
+                  if (!window.confirm(`${warn}Stop using “${source.name}” in this dashboard? It stays connected in ${nameOf(spaceOf(source))}.`)) return
+                  onShare?.(source.id, withoutSpace(source.sharedWith, spaceId))
+                }}
+              />
+            )
+          }
+          return (
+            <div key={source.id} className="space-y-1">
+              <SourceCard source={source} usedBy={usedBy} onSave={onSave} onDelete={onDelete} onReport={report} />
+              {others.length > 0 && (
+                <ShareRow
+                  source={source}
+                  others={others}
+                  onToggle={(id, on) =>
+                    onShare?.(source.id, on ? withSpace(source.sharedWith, id) : withoutSpace(source.sharedWith, id))
+                  }
+                />
+              )}
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -591,6 +623,67 @@ function SourceCard({ source, usedBy, onSave, onDelete, onReport }) {
       {lastSynced && !syncReport && (
         <p className="mt-1.5 text-[10px] text-slate-400">Last synced {lastSynced}</p>
       )}
+    </div>
+  )
+}
+
+/**
+ * Which other dashboards may use this connection.
+ *
+ * A dashboard's spreadsheets are its own until an admin says otherwise --
+ * and saying otherwise LENDS the connection rather than copying it: one
+ * sheet id, one tab list, one sync, and the owner stays the only place it
+ * is edited. The server needs nothing new: it still reads only tabs ticked
+ * on the source, for pages the person has been granted.
+ */
+function ShareRow({ source, others, onToggle }) {
+  const shared = Array.isArray(source.sharedWith) ? source.sharedWith : []
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 px-1 text-[11px] text-slate-500">
+      <Share2 size={11} className="text-slate-400" />
+      <span>Also usable in</span>
+      {others.map((sp) => {
+        const on = shared.includes(sp.id)
+        return (
+          <button
+            key={sp.id}
+            onClick={() => onToggle(sp.id, !on)}
+            aria-pressed={on}
+            title={on ? `Stop sharing with ${sp.name || DEFAULT_SPACE_NAME}` : `Let ${sp.name || DEFAULT_SPACE_NAME} use this spreadsheet`}
+            className={`rounded-full border px-2 py-0.5 transition-colors ${
+              on ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white hover:bg-slate-50'
+            }`}
+          >
+            {on && <Check size={10} className="mr-0.5 inline" />}
+            {sp.name || DEFAULT_SPACE_NAME}
+          </button>
+        )
+      })}
+      {shared.length === 0 && <span className="text-slate-300">— this dashboard only</span>}
+    </div>
+  )
+}
+
+/**
+ * A connection another dashboard has lent this one.
+ *
+ * Not editable here: the tab list on a source is the security boundary for
+ * every dashboard using it, and changing it from a borrower would change
+ * it for the owner without the owner's panel ever showing the edit.
+ */
+function BorrowedSource({ source, owner, usedBy, onStop }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 px-3 py-2.5">
+      <Link2 size={14} className="text-indigo-400" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-ink">{source.name || 'Spreadsheet'}</p>
+        <p className="text-[11px] text-slate-500">
+          Shared from <strong>{owner}</strong> · {(source.tabs || []).length} tab{(source.tabs || []).length === 1 ? '' : 's'}
+          {usedBy.length > 0 && ` · used by ${usedBy.length} page${usedBy.length === 1 ? '' : 's'} here`}
+          {' · '}edit it in {owner}
+        </p>
+      </div>
+      <Btn onClick={onStop}>Stop using here</Btn>
     </div>
   )
 }

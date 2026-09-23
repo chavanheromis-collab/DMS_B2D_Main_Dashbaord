@@ -56,7 +56,8 @@ test('"Only the rows where..." offers a blended widget’s brought-in columns to
   const panel = read('pages/admin/WidgetsPanel.jsx')
   const at = panel.indexOf("conditions={widget.rowConditions || []}")
   assert.ok(at !== -1, 'the rowConditions builder is still where this test expects it')
-  const nearby = panel.slice(at, at + 400)
+  // Wide enough to take in the scope choice now written between them.
+  const nearby = panel.slice(at, at + 2600)
   assert.ok(
     nearby.includes('tabHeaders={{ ...tabHeaders, [widget.tab]: cols }}'),
     'it must read from `cols` (the blended list), not the raw per-tab map alone'

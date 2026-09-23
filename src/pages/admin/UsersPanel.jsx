@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
-import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { arrayRemove, arrayUnion, collection, doc, onSnapshot, setDoc } from 'firebase/firestore'
 import {
   ArrowUpDown,
   ChevronDown,
@@ -13,11 +13,28 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Trash2,
+  UserMinus,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react'
 import { db } from '../../firebase'
 import { accessId, groupPages, navLabelFor } from '../../lib/workspace'
-import { pagesBySpace } from '../../lib/spaces'
+import { DEFAULT_SPACE_NAME, pagesBySpace, spaceOf } from '../../lib/spaces'
+import {
+  PEOPLE_DOC,
+  backfillPlan,
+  belongsTo,
+  grantedSpaces,
+  importCandidates,
+  isAccountAdmin,
+  memberSpaces,
+  withSpace,
+  withoutSpace,
+} from '../../lib/membership'
+import { usePeopleSettings } from '../../hooks/useWorkspace'
+import { confirmAndPurge, confirmAndPurgeMany } from '../../lib/purgeClient'
 import { useSpace } from '../../context/SpaceContext.jsx'
 import { DEFAULT_SCOPE, SCOPE_TOKENS, describeScope } from '../../lib/userScope'
 import { collectTabRefs } from '../../lib/refs'
@@ -96,12 +113,28 @@ const STATUS_TABS = [
   { value: 'removed', label: 'Removed', on: 'border-rose-300 bg-rose-50 text-rose-700' },
 ]
 
-export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
-  const { user: me } = useAuth()
-  // Every dashboard on the account, so the list can be laid out the way the
-  // sidebar nests it. Not the one being administered: a person's rights run
-  // across all of them at once.
-  const { spaces } = useSpace()
+export default function UsersPanel({ pages: spacePages = [], allPages = spacePages, tabHeaders, labelFor = (t) => t }) {
+  const { user: me, getIdToken } = useAuth()
+  // Every dashboard on the account, and the one being administered.
+  const { spaces, spaceId } = useSpace()
+  // --- two views of the same people ---------------------------------------
+  // THIS DASHBOARD: its members, and only its pages. The ordinary job --
+  // "who is in Sales, and what can they open" -- without scrolling past
+  // every other team.
+  //
+  // ALL PEOPLE: the account's one directory. Approving sign-ups, making
+  // somebody an account admin, and a person's rights across every
+  // dashboard at once. Exactly what this panel showed before.
+  //
+  // Everything below that works over `pages` -- grant all, copy
+  // permissions, the counts, the page cards -- follows the view, so in a
+  // dashboard it can only ever touch that dashboard's pages.
+  const [view, setView] = useState('space')
+  const pages = view === 'space' ? spacePages : allPages
+  const spaceName = spaces.find((sp) => sp.id === spaceId)?.name || DEFAULT_SPACE_NAME
+  const { perDashboard, loaded: peopleLoaded } = usePeopleSettings()
+  const [importing, setImporting] = useState(false)
+  const [accessLoaded, setAccessLoaded] = useState(false)
   const [users, setUsers] = useState([])
   // Who a bulk action applies to. Twelve people joining in the same week is
   // the normal shape of this job, and doing them one at a time is how the
@@ -183,6 +216,7 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
           // nothing will ever clear.
           setAccessMap(next)
           setAccessError(null)
+          setAccessLoaded(true)
         },
         // Said out loud. Failing quietly here draws every person on the
         // page as having no access to anything -- which is a screen an
@@ -192,9 +226,26 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
     []
   )
 
+  // Which dashboards each person can already open, from their grants.
+  // Holding a page in a dashboard IS being able to open it, so it counts
+  // as membership whatever any list says -- see `belongsTo`.
+  const grantedByUser = useMemo(() => {
+    const out = {}
+    for (const u of users) out[u.id] = grantedSpaces(u.id, allPages, accessMap, accessId)
+    return out
+  }, [users, allPages, accessMap])
+  const members = useMemo(
+    () => users.filter((u) => belongsTo(u, spaceId, grantedByUser[u.id])),
+    [users, spaceId, grantedByUser]
+  )
+  const base = view === 'space' ? members : users
+  const grantedOf = useCallback((uid) => grantedByUser[uid], [grantedByUser])
+  const closeImport = useCallback(() => setImporting(false), [])
+  const waiting = users.filter((u) => statusOf(u) === 'pending').length
+
   const sorted = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return [...users]
+    return [...base]
       .filter((u) => status === 'all' || statusOf(u) === status)
       .filter((u) => !q || `${u.email || ''} ${u.name || ''} ${u.jobRole || ''}`.toLowerCase().includes(q))
       // Pending first: they are the ones waiting on somebody.
@@ -202,7 +253,7 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
         const rank = (u) => (statusOf(u) === 'pending' ? 0 : 1)
         return rank(a) - rank(b) || (a.email || '').localeCompare(b.email || '')
       })
-  }, [users, query, status])
+  }, [base, query, status])
 
   const saveUser = (id, patch) => setDoc(doc(db, 'users', id), stripUndefined(patch), { merge: true })
 
@@ -225,8 +276,97 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
   const allPicked = sorted.length > 0 && sorted.every((u) => picked.includes(u.id))
   const togglePick = (id) =>
     setPicked((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id]))
-  const saveAccess = (uid, pageId, next) =>
-    setDoc(doc(db, 'access', accessId(uid, pageId)), stripUndefined(next), { merge: true })
+  const saveAccess = (uid, pageId, next) => {
+    // Being given a page in a dashboard puts you in that dashboard. Only
+    // for somebody who already has a list -- an unplaced person's
+    // membership is still worked out from their grants -- and by
+    // `arrayUnion`, because "grant all" fires one of these per page and
+    // read-modify-write would let them overwrite each other.
+    if (next?.canView) {
+      const person = users.find((x) => x.id === uid)
+      const page = allPages.find((pg) => pg.id === pageId)
+      const listed = memberSpaces(person)
+      if (person && page && listed && !isAccountAdmin(person) && !listed.includes(spaceOf(page))) {
+        setDoc(doc(db, 'users', uid), { spaces: arrayUnion(spaceOf(page)) }, { merge: true })
+      }
+    }
+    return setDoc(doc(db, 'access', accessId(uid, pageId)), stripUndefined(next), { merge: true })
+  }
+
+  // --- bringing people in and taking them out -----------------------------
+
+  /**
+   * Put these people in the dashboard being administered.
+   *
+   * Somebody never placed anywhere starts from the dashboards they can
+   * already open, not from nothing: writing a list of one would take them
+   * out of every other dashboard they are working in.
+   */
+  async function importPeople(ids, { grantPages = false } = {}) {
+    await Promise.all(
+      ids.map((uid) => {
+        const person = users.find((x) => x.id === uid)
+        const listed = memberSpaces(person)
+        const patch = listed
+          ? { spaces: arrayUnion(spaceId) }
+          : { spaces: withSpace([...(grantedByUser[uid] || [])], spaceId) }
+        return setDoc(doc(db, 'users', uid), patch, { merge: true })
+      })
+    )
+    if (grantPages) ids.forEach((uid) => spacePages.forEach((page) => saveAccess(uid, page.id, { canView: true })))
+  }
+
+  /**
+   * Take somebody out of this dashboard -- and out of its pages.
+   *
+   * Both, or it is not a removal: a person still holding a page here can
+   * still open the dashboard, and would reappear in this list the moment
+   * it was drawn. Their other dashboards are not touched. Every other
+   * setting on each page is kept, so bringing them back and granting the
+   * page again restores what they had.
+   */
+  async function removeFromDashboard(ids) {
+    await Promise.all(
+      ids.map((uid) => {
+        const person = users.find((x) => x.id === uid)
+        if (!person || isAccountAdmin(person)) return null
+        spacePages.forEach((page) => {
+          if (accessMap[accessId(uid, page.id)]?.canView) saveAccess(uid, page.id, { canView: false })
+        })
+        const listed = memberSpaces(person)
+        const patch = listed
+          ? { spaces: arrayRemove(spaceId) }
+          : { spaces: withoutSpace([...(grantedByUser[uid] || [])], spaceId) }
+        return setDoc(doc(db, 'users', uid), patch, { merge: true })
+      })
+    )
+  }
+
+  /**
+   * Turn on a separate set of people for each dashboard.
+   *
+   * Everybody never placed is placed in the dashboards they can already
+   * open -- nobody loses anything they have today. Refused until every
+   * grant has been read: worked out from a half-loaded list, it would
+   * place people in nothing and empty every dashboard's chat.
+   */
+  async function turnOnPerDashboard() {
+    const plan = backfillPlan(users, allPages, accessMap, accessId)
+    const ok = window.confirm(
+      `Give each dashboard its own people?\n\n` +
+        `${plan.length} ${plan.length === 1 ? 'person' : 'people'} will be placed in the dashboards they can already open. ` +
+        `Nobody loses access to anything. After this, the chat and “message everyone” in each dashboard reach only its own people, ` +
+        `and you bring people into a dashboard with Import.`
+    )
+    if (!ok) return
+    await Promise.all(plan.map(({ uid, spaces: list }) => setDoc(doc(db, 'users', uid), { spaces: list }, { merge: true })))
+    await setDoc(doc(db, 'settings', PEOPLE_DOC), { perDashboard: true }, { merge: true })
+  }
+
+  async function turnOffPerDashboard() {
+    if (!window.confirm('Share one chat roster and one “message everyone” across every dashboard again? Nobody’s dashboards are changed.')) return
+    await setDoc(doc(db, 'settings', PEOPLE_DOC), { perDashboard: false }, { merge: true })
+  }
 
   /** Grant or revoke every page at once -- the common case for a new hire. */
   function setAllPages(uid, canView) {
@@ -312,6 +452,90 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
           {accessError}
         </p>
       )}
+
+      {importing && (
+        <ImportPeople
+          users={users}
+          spaces={spaces}
+          spaceId={spaceId}
+          spaceName={spaceName}
+          grantedOf={grantedOf}
+          onImport={importPeople}
+          onClose={closeImport}
+        />
+      )}
+
+      {/* Which people. The dashboard's own is the default: it is the job
+          done most, and the one that cannot touch another team by mistake. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          {[
+            { value: 'space', label: `People in ${spaceName}`, n: members.length },
+            { value: 'all', label: 'All people', n: users.length },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              onClick={() => {
+                setView(tab.value)
+                setPicked([])
+                setExpanded(null)
+              }}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                view === tab.value ? 'bg-white text-ink shadow-sm' : 'text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              {tab.value === 'all' && <Users size={12} />}
+              {tab.label}
+              <span className="rounded-full bg-slate-100 px-1.5 text-[10px] tabular-nums text-slate-500">{tab.n}</span>
+            </button>
+          ))}
+        </div>
+
+        {view === 'space' && (
+          <Btn variant="accent" onClick={() => setImporting(true)} disabled={!accessLoaded}>
+            <UserPlus size={12} /> Import people
+          </Btn>
+        )}
+
+        {view === 'space' && waiting > 0 && (
+          <button onClick={() => setView('all')} className="text-[11px] text-amber-700 underline">
+            {waiting} waiting for approval in All people
+          </button>
+        )}
+      </div>
+
+      {/* The switch. Off, the directory is shared as it always was; on,
+          each dashboard's chat and "message everyone" reach only its own
+          people. Said in words, because it changes who hears what. */}
+      {peopleLoaded && view === 'all' && (
+        <div
+          className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+            perDashboard ? 'border-emerald-200 bg-emerald-50/60 text-emerald-800' : 'border-indigo-200 bg-indigo-50/60 text-indigo-800'
+          }`}
+        >
+          {perDashboard ? (
+            <>
+              <span className="flex-1">
+                <strong>Each dashboard has its own people.</strong> Its chat and “message everyone” reach only them.
+                Page access is still set per page, below.
+              </span>
+              <button onClick={turnOffPerDashboard} className="underline">
+                Share one roster again
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="flex-1">
+                <strong>Every dashboard shares one roster.</strong> Anybody can message anybody, and “message everyone”
+                reaches the whole account. Give each dashboard its own people to keep teams apart.
+              </span>
+              <Btn variant="accent" onClick={turnOnPerDashboard} disabled={!accessLoaded || !!accessError}>
+                <Users size={12} /> Give each dashboard its own people
+              </Btn>
+            </>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative max-w-xs flex-1">
         <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-300" />
@@ -327,7 +551,7 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
             glance rather than something you find by scrolling. */}
         <div className="flex flex-wrap gap-1">
           {STATUS_TABS.map((tab) => {
-            const n = tab.value === 'all' ? users.length : users.filter((u) => statusOf(u) === tab.value).length
+            const n = tab.value === 'all' ? base.length : base.filter((u) => statusOf(u) === tab.value).length
             const on = status === tab.value
             return (
               <button
@@ -416,13 +640,47 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
               onChange={(v) => v && bulkCopy(v)}
               options={[
                 { value: '', label: 'Copy permissions from…' },
-                ...users
+                ...base
                   .filter((other) => other.role !== 'admin')
                   .map((other) => ({ value: other.id, label: other.email || other.id })),
               ]}
               className="w-52"
             />
           </div>
+
+          {view === 'space' && (
+            <Btn
+              variant="danger"
+              onClick={() => {
+                const out = targets.filter((id) => !isAccountAdmin(users.find((x) => x.id === id)))
+                if (out.length === 0) return
+                if (!window.confirm(`Take ${out.length} ${out.length === 1 ? 'person' : 'people'} out of ${spaceName}? They lose its pages; their other dashboards are untouched.`)) return
+                removeFromDashboard(out).then(() => setPicked([]))
+              }}
+            >
+              <UserMinus size={12} /> Remove from {spaceName}
+            </Btn>
+          )}
+
+          {/* Gone for good, from the directory only: in a dashboard's own
+              view the red button means "out of this dashboard", and one list
+              offering both would be one mis-click from the wrong one. */}
+          {view === 'all' && (
+            <Btn
+              variant="danger"
+              onClick={() =>
+                confirmAndPurgeMany({
+                  getIdToken,
+                  people: targets
+                    .map((id) => users.find((x) => x.id === id))
+                    .filter(Boolean)
+                    .map((x) => ({ id: x.id, name: x.name || x.email || x.id })),
+                }).then((n) => n > 0 && setPicked([]))
+              }
+            >
+              <Trash2 size={12} /> Delete permanently
+            </Btn>
+          )}
 
           <button
             onClick={() => setPicked([])}
@@ -466,6 +724,22 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
             </tr>
           </thead>
           <tbody>
+            {sorted.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-xs text-slate-400">
+                  {view === 'space' && members.length === 0 ? (
+                    <>
+                      Nobody is in {spaceName} yet.{' '}
+                      <button onClick={() => setImporting(true)} className="text-indigo-600 underline">
+                        Import people from the directory
+                      </button>
+                    </>
+                  ) : (
+                    'Nobody matches.'
+                  )}
+                </td>
+              </tr>
+            )}
             {sorted.map((u) => {
               const granted = pages.filter((p) => accessMap[accessId(u.id, p.id)]?.canView)
               const open = expanded === u.id
@@ -526,6 +800,28 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
                               aria-label={`Work role of ${u.name || u.email}`}
                             />
                           </div>
+                          {/* Which dashboards this person is in -- the
+                              directory's one question about them that no
+                              other column answers. */}
+                          {view === 'all' && (
+                            <div className="mt-0.5 flex flex-wrap gap-1 px-1">
+                              {isAccountAdmin(u) ? (
+                                <span className="rounded-full bg-indigo-50 px-1.5 text-[9px] text-indigo-600">every dashboard</span>
+                              ) : (
+                                (() => {
+                                  const inThem = spaces.filter((sp) => belongsTo(u, sp.id, grantedByUser[u.id]))
+                                  if (inThem.length === 0) {
+                                    return <span className="rounded-full bg-amber-50 px-1.5 text-[9px] text-amber-700">in no dashboard</span>
+                                  }
+                                  return inThem.map((sp) => (
+                                    <span key={sp.id} className="rounded-full bg-slate-100 px-1.5 text-[9px] text-slate-500">
+                                      {sp.name || DEFAULT_SPACE_NAME}
+                                    </span>
+                                  ))
+                                })()
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -612,10 +908,38 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
                     </td>
 
                     <td className="py-1.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                      {view === 'space' && !isAccountAdmin(u) && (
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Take ${u.name || u.email} out of ${spaceName}? They lose its pages; their other dashboards are untouched.`)) {
+                              removeFromDashboard([u.id])
+                            }
+                          }}
+                          title={`Remove from ${spaceName}`}
+                          aria-label={`Remove ${u.name || u.email} from ${spaceName}`}
+                          className="rounded-md p-1 text-slate-300 hover:bg-rose-50 hover:text-rose-500"
+                        >
+                          <UserMinus size={13} />
+                        </button>
+                      )}
+                      {view === 'all' && u.id !== me?.uid && (
+                        <button
+                          onClick={() =>
+                            confirmAndPurge({ getIdToken, kind: 'user', id: u.id, name: u.name || u.email || u.id })
+                          }
+                          title="Delete permanently — account, sign-in, permissions and messages"
+                          aria-label={`Delete ${u.name || u.email} permanently`}
+                          className="rounded-md p-1 text-slate-300 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                       <Btn onClick={() => setExpanded(open ? null : u.id)}>
                         <ChevronDown size={12} className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
                         {open ? 'Hide' : 'Pages'}
                       </Btn>
+                      </div>
                     </td>
                   </tr>
 
@@ -642,7 +966,7 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
                                   onChange={(v) => v && copyFrom(u.id, v)}
                                   options={[
                                     { value: '', label: 'Copy permissions from…' },
-                                    ...users
+                                    ...base
                                       .filter((other) => other.id !== u.id && other.role !== 'admin')
                                       .map((other) => ({ value: other.id, label: other.email || other.id })),
                                   ]}
@@ -656,7 +980,7 @@ export default function UsersPanel({ pages, tabHeaders, labelFor = (t) => t }) {
                                   onChange={(v) => v && copyLayoutFrom(u.id, v)}
                                   options={[
                                     { value: '', label: 'Copy layout from…' },
-                                    ...users
+                                    ...base
                                       .filter((other) => other.id !== u.id)
                                       .map((other) => ({ value: other.id, label: other.email || other.id })),
                                   ]}
@@ -1535,6 +1859,185 @@ function AccessCard({
       </div>
       </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Bring people from the directory into one dashboard, by ticking them.
+ *
+ * The directory is the account's; a dashboard's people are a selection
+ * from it. Offered: everybody not already here, not an account admin (who
+ * is in every dashboard already) and not removed from the account.
+ *
+ * "From" narrows to another dashboard's people, because "bring the Sales
+ * team across" is how the request usually arrives. Pending people are
+ * offered and flagged -- importing does not approve anybody.
+ *
+ * Page access is a separate question and is left unanswered unless the
+ * admin ticks "give them every page": being in a dashboard grants nothing
+ * on its own.
+ */
+function ImportPeople({ users, spaces, spaceId, spaceName, grantedOf, onImport, onClose }) {
+  const [query, setQuery] = useState('')
+  const [fromSpace, setFromSpace] = useState('')
+  const [picked, setPicked] = useState([])
+  const [grantPages, setGrantPages] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const shown = useMemo(
+    () => importCandidates(users, spaceId, { granted: grantedOf, fromSpace, query }),
+    [users, spaceId, grantedOf, fromSpace, query]
+  )
+  const allShown = shown.length > 0 && shown.every((u) => picked.includes(u.id))
+  const toggle = (id) => setPicked((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id]))
+
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && !busy && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [busy, onClose])
+
+  async function run() {
+    if (picked.length === 0) return
+    setBusy(true)
+    try {
+      await onImport(picked, { grantPages })
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Import people into ${spaceName}`}
+        className="pop-in flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+      >
+        <div className="flex items-start gap-2 border-b border-slate-100 px-4 py-3">
+          <div className="flex-1">
+            <h3 className="text-sm font-semibold text-ink">Import people into {spaceName}</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Tick who belongs here. Being in a dashboard does not open any page. Grant pages afterwards, or tick
+              the box below.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={busy}
+            className="rounded p-1 text-slate-400 hover:bg-slate-100"
+            aria-label="Close"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
+          <div className="relative min-w-[10rem] flex-1">
+            <Search size={12} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-300" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Find by name, email or role…"
+              className="w-full rounded-lg border border-slate-200 py-1.5 pl-6 pr-2 text-xs placeholder:text-slate-300"
+            />
+          </div>
+          <Select
+            value={fromSpace}
+            onChange={setFromSpace}
+            options={[
+              { value: '', label: 'From the whole directory' },
+              ...spaces
+                .filter((sp) => sp.id !== spaceId)
+                .map((sp) => ({ value: sp.id, label: `From ${sp.name || DEFAULT_SPACE_NAME}` })),
+            ]}
+            className="w-48"
+          />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
+          {shown.length === 0 ? (
+            <p className="px-2 py-8 text-center text-xs text-slate-400">
+              {query || fromSpace
+                ? 'Nobody matches who is not already here.'
+                : `Everybody in the directory is already in ${spaceName}.`}
+            </p>
+          ) : (
+            <>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={allShown}
+                  onChange={() =>
+                    setPicked((all) =>
+                      allShown
+                        ? all.filter((id) => !shown.some((u) => u.id === id))
+                        : [...new Set([...all, ...shown.map((u) => u.id)])]
+                    )
+                  }
+                />
+                Select all {shown.length} shown
+              </label>
+              {shown.map((u) => {
+                const face = avatarSpec(u.name || u.email, u.id)
+                const where = spaces.filter((sp) => belongsTo(u, sp.id, grantedOf(u.id)))
+                return (
+                  <label
+                    key={u.id}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 transition-colors ${
+                      picked.includes(u.id) ? 'bg-indigo-50' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <input type="checkbox" checked={picked.includes(u.id)} onChange={() => toggle(u.id)} />
+                    <span
+                      aria-hidden
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-bold"
+                      style={{ backgroundColor: face.bg, color: face.fg }}
+                    >
+                      {face.initials}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-ink">{u.name || u.email}</span>
+                      <span className="block truncate text-[10px] text-slate-400">
+                        {u.name ? u.email : ''}
+                        {where.length > 0 && ` · in ${where.map((sp) => sp.name || DEFAULT_SPACE_NAME).join(', ')}`}
+                      </span>
+                    </span>
+                    {statusOf(u) === 'pending' && (
+                      <span
+                        className="shrink-0 rounded-full bg-amber-50 px-1.5 text-[9px] text-amber-700"
+                        title="Still waiting for approval. Importing does not approve them."
+                      >
+                        pending
+                      </span>
+                    )}
+                  </label>
+                )
+              })}
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
+          <label className="flex flex-1 cursor-pointer items-center gap-1.5 text-[11px] text-slate-600">
+            <input type="checkbox" checked={grantPages} onChange={(e) => setGrantPages(e.target.checked)} />
+            Also give them every page of {spaceName}
+          </label>
+          <Btn onClick={onClose} disabled={busy}>
+            Cancel
+          </Btn>
+          <Btn variant="accent" onClick={run} disabled={busy || picked.length === 0}>
+            <UserPlus size={12} /> {busy ? 'Importing…' : picked.length ? `Import ${picked.length}` : 'Import'}
+          </Btn>
+        </div>
+      </div>
     </div>
   )
 }

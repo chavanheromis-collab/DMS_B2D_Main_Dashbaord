@@ -34,6 +34,7 @@ import {
 } from '../../lib/entranceThemes'
 import { Btn, Field, RowControls, Select, TextInput, Toggle, listOps, stableEqual } from './ui.jsx'
 import { entranceDocId } from '../../lib/spaces'
+import { HOME_ACCENTS, accentOf } from '../../lib/homeEntrance'
 import { useSpace } from '../../context/SpaceContext.jsx'
 import EmojiPicker from './EmojiPicker.jsx'
 
@@ -89,25 +90,41 @@ function TabPreview({ entrance }) {
  * All of it lives in one `settings/entrance` document, so this panel is a
  * single load-edit-save form rather than a collection editor.
  */
-export default function EntrancePanel() {
+/**
+ * `docId` is which entrance is being edited, and it is the only thing that
+ * differs between the dashboards' own and the account's way in.
+ *
+ * One editor for both, deliberately. They are the same document shape --
+ * brand, logos, ground, how long it holds, announcements -- and the way in
+ * asked to be configurable "the same as" a dashboard's. Two editors over
+ * one model is two things to keep in step, and the second one is always
+ * the one that misses a field.
+ *
+ * The way in adds ONE control of its own (`accent`, the palette its
+ * threshold is drawn in) and drops the parts that only mean something
+ * inside a dashboard.
+ */
+export default function EntrancePanel({ docId = null, variant = 'dashboard' }) {
   // The entrance belongs to ONE dashboard: two businesses in one account
   // do not share a login screen. The first dashboard keeps the document
   // that is already there -- see lib/spaces.js.
   const { spaceId, spaces } = useSpace()
+  const home = variant === 'home'
+  const settingsDoc = docId || entranceDocId(spaceId)
   const [live, setLive] = useState(null)
   const [draft, setDraft] = useState(DEFAULT_ENTRANCE)
   const [savedAt, setSavedAt] = useState(null)
 
   useEffect(
     () =>
-      onSnapshot(doc(db, 'settings', entranceDocId(spaceId)), (snap) => {
+      onSnapshot(doc(db, 'settings', settingsDoc), (snap) => {
         const data = snap.exists() ? { ...DEFAULT_ENTRANCE, ...snap.data() } : DEFAULT_ENTRANCE
         setLive(data)
         setDraft(data)
       }),
     // Re-read when the dashboard changes, or the panel would go on editing
     // the one that was open when it mounted.
-    [spaceId]
+    [settingsDoc]
   )
 
   const dirty = live !== null && !stableEqual(draft, live)
@@ -115,7 +132,7 @@ export default function EntrancePanel() {
   const ops = listOps(draft.items || [], (items) => set({ items }))
 
   async function save() {
-    await setDoc(doc(db, 'settings', entranceDocId(spaceId)), stripUndefined(draft), { merge: true })
+    await setDoc(doc(db, 'settings', settingsDoc), stripUndefined(draft), { merge: true })
     setSavedAt(new Date())
   }
 
@@ -129,15 +146,24 @@ export default function EntrancePanel() {
     <div className="space-y-4">
       <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
         <span className="flex items-center gap-1.5 text-xs text-slate-500">
-          <Sparkles size={13} /> Entrance animation
+          <Sparkles size={13} /> {home ? 'The way in' : 'Entrance animation'}
         </span>
         {/* WHOSE entrance. With several dashboards in one account, editing
             the wrong one's login screen is a mistake nobody would catch
             until somebody else signed in. */}
-        {spaces.length > 1 && (
-          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
-            {spaces.find((sp) => sp.id === spaceId)?.name || 'This dashboard'}
+        {/* WHOSE entrance. The account's front door and one dashboard's
+            login screen are edited by the same form, so which one has to
+            be on it. */}
+        {home ? (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+            Before any dashboard
           </span>
+        ) : (
+          spaces.length > 1 && (
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+              {spaces.find((sp) => sp.id === spaceId)?.name || 'This dashboard'}
+            </span>
+          )
         )}
         {dirty ? (
           <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
@@ -148,7 +174,7 @@ export default function EntrancePanel() {
         )}
         <div className="ml-auto">
           <Btn variant="primary" onClick={save} disabled={!dirty}>
-            Publish entrance
+            {home ? 'Publish the way in' : 'Publish entrance'}
           </Btn>
         </div>
       </div>
@@ -160,7 +186,11 @@ export default function EntrancePanel() {
           <Toggle
             checked={draft.enabled !== false}
             onChange={(v) => set({ enabled: v })}
-            label="Play the entrance on every page load"
+            label={
+              home
+                ? 'Play it before the dashboards are offered'
+                : 'Play the entrance on every page load'
+            }
           />
         </div>
 
@@ -196,8 +226,56 @@ export default function EntrancePanel() {
           </div>
         </Field>
 
+        {/* The way in is drawn by its own threshold rather than by the
+            splash -- see components/ChooserIntro.jsx -- so it takes a
+            palette of its own instead of the grounds below. All of them
+            are dark with a metal in them: it is one moment on the way
+            past, not a ground to work on all day. */}
+        {home && (
+          <div className="mt-3">
+            <p className="mb-1 text-[11px] font-medium text-slate-500">Look</p>
+            <div className="flex flex-wrap gap-1.5">
+              {HOME_ACCENTS.map((a) => {
+                const on = accentOf(draft).value === a.value
+                return (
+                  <button
+                    key={a.value}
+                    onClick={() => set({ accent: a.value })}
+                    title={a.hint}
+                    aria-pressed={on}
+                    className={`overflow-hidden rounded-lg border transition-all ${
+                      on ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {/* The swatch IS the palette, drawn from the same
+                        values the threshold uses. */}
+                    <span
+                      className="relative flex h-11 w-20 items-center justify-center overflow-hidden"
+                      style={{ background: a.ground }}
+                    >
+                      <span
+                        className="absolute -left-2 -top-3 h-10 w-10 rounded-full blur-md"
+                        style={{ background: a.orbA }}
+                      />
+                      <span
+                        className="absolute -bottom-3 -right-2 h-9 w-9 rounded-full blur-md"
+                        style={{ background: a.orbB }}
+                      />
+                      {/* The label takes the palette's own ink, or the pale
+                          swatches would be a white name on a white card. */}
+                      <span className="relative text-[10px] font-semibold" style={{ color: a.ink || '#fff' }}>
+                        {a.label}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {/* --- how it looks ------------------------------------------- */}
-        <div className="mt-3">
+        <div className={home ? 'mt-3 hidden' : 'mt-3'}>
           <p className="mb-1 text-[11px] font-medium text-slate-500">Background</p>
           <div className="flex flex-wrap gap-1.5">
             {ENTRANCE_THEMES.map((t) => {

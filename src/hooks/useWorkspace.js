@@ -4,7 +4,11 @@ import { collection, doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
 import { sortPages } from '../lib/workspace'
 import { DEFAULT_SPACE, entranceDocId, inSpace } from '../lib/spaces'
+import { PEOPLE_DOC, sourcesFor } from '../lib/membership'
 import { HOME_DOC } from '../lib/homeEntrance'
+
+/** Where the way in's look is remembered. No dashboard can be called this. */
+const HOME_LOOK_KEY = '__home'
 
 /**
  * Live view of the whole workspace: every data source and every dashboard
@@ -56,7 +60,9 @@ export function useWorkspace(spaceId = DEFAULT_SPACE) {
     }
   }, [])
 
-  const mine = useMemo(() => inSpace(sources, spaceId), [sources, spaceId])
+  // Its own sheet connections, and any another dashboard has lent it.
+  // See `sourcesFor` in lib/membership.js.
+  const mine = useMemo(() => sourcesFor(sources, spaceId), [sources, spaceId])
   const orderedPages = useMemo(() => sortPages(inSpace(pages, spaceId)), [pages, spaceId])
 
   const sourcesById = useMemo(() => Object.fromEntries(mine.map((s) => [s.id, s])), [mine])
@@ -89,20 +95,29 @@ export function useWorkspace(spaceId = DEFAULT_SPACE) {
  * degrades to "no announcements" rather than to a blank screen.
  */
 export function useHomeEntrance() {
-  // `null` rather than undefined while it reads: every field has a default
-  // that looks finished, so there is nothing to wait for -- the way in
-  // draws in champagne and changes to whatever was configured a moment
-  // later, which is the right trade for one document on one screen.
-  const [home, setHome] = useState(null)
+  // Seeded from what this browser last saw, for the reason the entrance is
+  // (see lib/entranceMemory.js) and more so: the threshold is the FIRST
+  // thing anybody sees on every load. Painting champagne while Firestore
+  // answers and then turning sapphire in front of somebody is not slow, it
+  // is wrong briefly -- which is worse.
+  //
+  // Under a key no dashboard can have: space ids are `main` or `sp_…`.
+  const [home, setHome] = useState(() => rememberedLook(HOME_LOOK_KEY))
 
   useEffect(
     () =>
       onSnapshot(
         doc(db, 'settings', HOME_DOC),
-        (snap) => setHome(snap.exists() ? snap.data() : null),
+        (snap) => {
+          const data = snap.exists() ? snap.data() : null
+          setHome(data)
+          // So the next load opens on the right ground rather than on the
+          // default one for as long as Firestore takes to answer.
+          if (data) rememberLook(HOME_LOOK_KEY, data)
+        },
         // An account that has never opened the panel has no document and
         // no rule trouble either -- the defaults are the answer.
-        () => setHome(null)
+        () => setHome((current) => current ?? null)
       ),
     []
   )
@@ -194,4 +209,30 @@ export function useMyAccess(uid, pageIds) {
   }, [uid, key])
 
   return { accessByPage: byPage, accessLoaded: loaded }
+}
+
+/**
+ * Whether each dashboard has its own people, from `settings/people`.
+ *
+ * Off until an admin turns it on in Users & access -- which is also the
+ * moment everybody who has never been placed in a dashboard is placed in
+ * the ones they can already open. Before that, the chat roster and "message
+ * everyone" behave exactly as they always have. See lib/membership.js.
+ *
+ * `loaded` lets a caller that would otherwise flash a different roster for
+ * a moment hold its answer until the switch is known.
+ */
+export function usePeopleSettings() {
+  const [settings, setSettings] = useState(null)
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, 'settings', PEOPLE_DOC),
+        (snap) => setSettings(snap.exists() ? snap.data() : {}),
+        // Unreadable is "off": the behaviour the app had before the switch.
+        () => setSettings({})
+      ),
+    []
+  )
+  return { perDashboard: settings?.perDashboard === true, loaded: settings !== null }
 }

@@ -209,3 +209,15 @@ export async function clearRows(idToken, pageId, ref, rows, { widget = '', colum
 export async function copyRowsTo(idToken, pageId, ref, target, rows, { move = false, widget = '' } = {}) {
   return rowOp(idToken, { op: move ? 'move' : 'copy', page: pageId, ref, target, rows, widget })
 }
+
+/**
+ * Deletes a dashboard or a person COMPLETELY, on the server -- see
+ * api/purge.js. `preview` returns what would go without touching anything.
+ * Admins only; the server checks.
+ */
+export async function purge(idToken, kind, id, { preview = false } = {}) {
+  return apiFetch(idToken, '/api/purge', {
+    method: 'POST',
+    body: JSON.stringify({ kind, id, preview }),
+  })
+}

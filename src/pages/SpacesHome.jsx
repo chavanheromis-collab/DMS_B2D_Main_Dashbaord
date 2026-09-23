@@ -1,22 +1,45 @@
-import { useEffect, useMemo } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { LayoutGrid, LogOut } from 'lucide-react'
+import { Check, GripVertical, LogOut, Plus, Settings, Trash2 } from 'lucide-react'
+import { deleteField, doc, setDoc } from 'firebase/firestore'
+import { db } from '../firebase'
+import { stripUndefined } from '../lib/firestoreSafe'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useSpace } from '../context/SpaceContext.jsx'
 import { useEntrance, useHomeEntrance, useMyAccess, useWorkspace } from '../hooks/useWorkspace'
 import { usePagePrefs } from '../hooks/useUserPrefs'
-import { orderPages } from '../lib/pageOrder'
+import { orderPages, orderUpdates, reorder } from '../lib/pageOrder'
 import { sidebarPages } from '../lib/workspace'
 import {
   DEFAULT_SPACE,
   DEFAULT_SPACE_NAME,
+  emptySpace,
   pagesInSpaceFor,
   spaceMark,
   spacePageCounts,
   spacesForUser,
 } from '../lib/spaces'
-import { accentOf, homeIsOn, homeVars, resolveHome } from '../lib/homeEntrance'
+import { HOME_DOC, accentOf, homeIsOn, homeVars, resolveHome } from '../lib/homeEntrance'
+import { ICON_FITS, TILE_TINTS, clearedFields, isWide, tileStyle, tintOf, tintSwatch } from '../lib/spaceTile'
+import { freshArrival } from '../lib/arrival'
+import { confirmAndPurge } from '../lib/purgeClient'
 import ChooserIntro, { useChooserIntro } from '../components/ChooserIntro.jsx'
+import SpaceIcon from '../components/SpaceIcon.jsx'
+
+/**
+ * The way in's own settings, on the screen it leads to.
+ *
+ * The SAME form a dashboard's entrance is edited with -- the two are one
+ * document shape and one editor, so the account's front door gets every
+ * setting a dashboard's login screen has rather than a shorter list that
+ * drifts behind it.
+ *
+ * Lazily, like every other admin panel this app opens from a page: it is
+ * the largest form in the project and almost nobody arranging their tiles
+ * will open it, so it must not be in the bundle a reader downloads before
+ * seeing a single dashboard.
+ */
+const EntrancePanel = lazy(() => import('./admin/EntrancePanel.jsx'))
 import { BRAND_NAME, BRAND_TAGLINE } from '../components/SplashScreen.jsx'
 
 // ---------------------------------------------------------------------
@@ -53,15 +76,24 @@ import { BRAND_NAME, BRAND_TAGLINE } from '../components/SplashScreen.jsx'
 
 export default function SpacesHome() {
   const navigate = useNavigate()
-  const { user, userDoc, isAdmin, signOut } = useAuth()
+  const { user, userDoc, isAdmin, signOut, getIdToken } = useAuth()
   const { spaceId, chooseSpace, spaces, spacesLoading } = useSpace()
   const { allPages, loading } = useWorkspace(spaceId)
   const { accessByPage, accessLoaded } = useMyAccess(user?.uid, allPages.map((p) => p.id))
   const { pageOrder } = usePagePrefs(user?.uid)
   // The page the app was opened or refreshed on, carried here by the
   // entry gate so a single-dashboard reader keeps their place.
-  const cameFrom = useLocation().state?.from
-  const intro = useChooserIntro()
+  const nav = useLocation().state
+  const cameFrom = nav?.from
+  // Two separate reasons to play the threshold, and they are not the same
+  // question. `arriving` is "has this tab been away long enough that this
+  // is a visit"; `asked` is somebody pressing the dashboard's name in the
+  // sidebar to come back out here, which is a request and outranks the
+  // clock. See lib/arrival.js and components/ChooserIntro.jsx.
+  const { show: introShowing, done: introDone } = useChooserIntro({
+    arriving: freshArrival(),
+    asked: nav?.intro === true,
+  })
   // What an admin set for the way in: the palette, the mark, the words and
   // how long it holds. See lib/homeEntrance.js.
   const home = useHomeEntrance()
@@ -98,6 +130,70 @@ export default function SpacesHome() {
   /** The page a tile opens: the first one of that dashboard this person can see. */
   const firstPageOf = (id) =>
     orderPages(sidebarPages(pagesInSpaceFor(allPages, accessByPage, isAdmin, id)), pageOrder)[0] || null
+
+  // --- arranging them, on the screen the arrangement is for --------------
+  // Admin only, and a mode rather than a second screen: the tiles being
+  // rearranged are the tiles everybody will see, at the size they will see
+  // them. A form listing the same names somewhere else could not show that.
+  const [editing, setEditing] = useState(false)
+  const [dragId, setDragId] = useState(null)
+  const [overId, setOverId] = useState(null)
+
+  // Left as soon as the right to be in it goes. An admin demoted
+  // mid-session must not be holding an open editor over live tiles.
+  useEffect(() => {
+    if (!isAdmin && editing) setEditing(false)
+  }, [isAdmin, editing])
+
+  // A setting switched back to its default is `undefined`. It has to be
+  // deleted explicitly: stripped and merged, it would never reach the
+  // database, and the tile would stay Fit, Wide or tinted. See clearedFields.
+  const saveSpace = useCallback((space) => {
+    const cleared = Object.fromEntries(clearedFields(space).map((key) => [key, deleteField()]))
+    return setDoc(doc(db, 'spaces', space.id), { ...stripUndefined(space), ...cleared }, { merge: true })
+  }, [])
+
+  const addSpace = useCallback(async () => {
+    const space = emptySpace('New dashboard', spaces.length)
+    await saveSpace(space)
+  }, [spaces.length, saveSpace])
+
+  // Completely: its pages, spreadsheets, permissions, entrance and notes,
+  // and every mention of it elsewhere. The confirmation says how much, in
+  // numbers from the server. See lib/purge.js.
+  const removeSpace = useCallback(
+    async (space) => {
+      const gone = await confirmAndPurge({
+        getIdToken,
+        kind: 'space',
+        id: space.id,
+        name: space.name || DEFAULT_SPACE_NAME,
+      })
+      if (gone && spaceId === space.id) chooseSpace(DEFAULT_SPACE)
+    },
+    [getIdToken, spaceId, chooseSpace]
+  )
+
+  /**
+   * One tile dropped on another.
+   *
+   * The same two functions the sidebar reorders pages with -- a list and
+   * two ids in, the rows whose number changed out. Only those are written,
+   * so dropping something back where it came from costs nothing.
+   */
+  const dropOn = useCallback(
+    async (targetId) => {
+      const moved = dragId
+      setDragId(null)
+      setOverId(null)
+      if (!moved || moved === targetId) return
+      const updates = orderUpdates(reorder(allowed, moved, targetId))
+      await Promise.all(
+        updates.map((u) => setDoc(doc(db, 'spaces', u.id), { order: u.order }, { merge: true }))
+      )
+    },
+    [dragId, allowed]
+  )
 
   function open(id) {
     chooseSpace(id)
@@ -149,73 +245,312 @@ export default function SpacesHome() {
 
   return (
     <>
-      {intro.show && homeIsOn(home) && (
-        <ChooserIntro home={home} brand={brand.name} tagline={brand.tagline} onDone={intro.done} />
+      {introShowing && homeIsOn(home) && (
+        <ChooserIntro home={home} brand={brand.name} tagline={brand.tagline} onDone={introDone} />
       )}
 
-      <Shell name={userDoc?.name} accent={accent} onSignOut={signOut}>
-          {allowed.length === 0 ? (
-            <p className="rounded-2xl border border-amber-200/15 bg-white/[0.03] px-4 py-8 text-center text-sm text-amber-50/60">
-              No dashboard has been shared with you yet. Ask an admin to grant you a page.
-            </p>
-          ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-              {allowed.map((space, i) => {
-                const n = counts[space.id]
-                return (
-                  <button
-                    key={space.id}
-                    onClick={() => open(space.id)}
-                    // Each one a beat after the last. The stagger is the
-                    // difference between tiles appearing and a shelf being
-                    // laid out in front of somebody.
-                    className="tile-rise group flex flex-col items-center gap-3 rounded-2xl border border-amber-100/10 bg-white/[0.04] p-5 text-center backdrop-blur-xl transition-all duration-500 hover:-translate-y-1 hover:border-amber-200/30 hover:bg-white/[0.07] hover:shadow-[0_24px_60px_-20px_rgba(212,175,110,0.35)]"
-                    style={{ animationDelay: `${90 * i}ms` }}
-                  >
-                    {/* The icon an admin gave the dashboard, at the size a
-                        home screen draws one. A dashboard nobody has given
-                        an icon gets the app's own mark rather than an empty
-                        square. */}
-                    <SpaceTile space={space} />
-                    <span
-                      className="w-full truncate text-[13px] font-medium tracking-wide text-white/90"
-                      title={space.name}
-                    >
-                      {space.name || DEFAULT_SPACE_NAME}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-[0.18em] text-amber-100/35">
-                      {n > 0 ? `${n} ${n === 1 ? 'page' : 'pages'}` : 'Empty'}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
+      <Shell
+        name={userDoc?.name}
+        accent={accent}
+        onSignOut={signOut}
+        // Arranging is the admin's, on the screen the arrangement is FOR.
+        // Offered only where there is more than one tile: reordering a list
+        // of one is a button that does nothing.
+        editing={editing}
+        canEdit={isAdmin && allowed.length > 0}
+        onEditing={setEditing}
+      >
+        {allowed.length === 0 ? (
+          <p
+            className="rounded-2xl border px-4 py-8 text-center text-sm"
+            style={{
+              borderColor: 'var(--home-tile-edge)',
+              background: 'var(--home-tile)',
+              color: 'var(--home-muted)',
+            }}
+          >
+            No dashboard has been shared with you yet. Ask an admin to grant you a page.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+            {allowed.map((space, i) =>
+              editing ? (
+                <TileEditor
+                  key={space.id}
+                  space={space}
+                  accent={accent}
+                  pages={counts[space.id] || 0}
+                  dragging={dragId === space.id}
+                  over={overId === space.id}
+                  onSave={saveSpace}
+                  onDelete={() => removeSpace(space)}
+                  onDragStart={() => setDragId(space.id)}
+                  onDragOver={() => setOverId(space.id)}
+                  onDrop={() => dropOn(space.id)}
+                  onDragEnd={() => {
+                    setDragId(null)
+                    setOverId(null)
+                  }}
+                />
+              ) : (
+                <Tile
+                  key={space.id}
+                  space={space}
+                  accent={accent}
+                  pages={counts[space.id] || 0}
+                  delay={90 * i}
+                  onOpen={() => open(space.id)}
+                />
+              )
+            )}
+
+            {/* A dashboard is made HERE, where the dashboards are -- the
+                same rule that puts "add a page" in the sidebar rather than
+                behind a form on another screen. */}
+            {editing && (
+              <button
+                onClick={addSpace}
+                className="flex min-h-[9.5rem] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed transition-colors hover:opacity-100"
+                style={{ borderColor: 'var(--home-tile-edge-hover)', color: 'var(--home-faint)' }}
+              >
+                <Plus size={22} />
+                <span className="text-[11px] uppercase tracking-[0.18em]">Add dashboard</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* What everybody sees on the way to these tiles. Under them, in
+            the same mode, because it is the same job: what this screen is
+            and what is in front of it. */}
+        {editing && (
+          <div className="mt-8 rounded-2xl bg-white/95 p-3 shadow-2xl">
+            <Suspense fallback={<div className="py-8 text-center text-xs text-slate-400">Opening…</div>}>
+              <EntrancePanel docId={HOME_DOC} variant="home" />
+            </Suspense>
+          </div>
+        )}
       </Shell>
     </>
   )
 }
 
 /**
- * A dashboard's app icon.
+ * One dashboard, as a tile.
  *
- * An image if an admin gave it one, the emoji if they typed one, and the
- * app's own mark if neither -- see `spaceMark`. The image is drawn to FILL
- * the tile rather than sit inside it, which is the difference between a
- * home screen and a list with pictures next to it.
+ * Its own component because a tinted tile's hover is a STYLE rather than a
+ * class: what it becomes depends on the dashboard's tint and on whether
+ * the palette put it in a light room or a dark one, and a `:hover` rule
+ * cannot read either. See `tileStyle`.
  */
-function SpaceTile({ space }) {
-  const mark = spaceMark(space)
+function Tile({ space, accent, pages, delay, onOpen }) {
+  const [hover, setHover] = useState(false)
+  // A wide tile is laid out SIDEWAYS: the icon on the left, the name and
+  // the count beside it. Centred in a box twice the width, it read as a
+  // tile that had been stretched by mistake rather than one given pride
+  // of place.
+  const wide = isWide(space)
   return (
-    <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-amber-100/15 bg-gradient-to-br from-amber-200/15 to-white/5 text-amber-50 shadow-inner transition-transform duration-500 group-hover:scale-105">
-      {mark.kind === 'image' ? (
-        <img src={mark.value} alt="" className="h-full w-full object-cover" loading="lazy" />
-      ) : mark.kind === 'emoji' ? (
-        <span className="text-3xl leading-none">{mark.value}</span>
-      ) : (
-        <LayoutGrid size={26} className="opacity-80" />
-      )}
-    </span>
+    <button
+      onClick={onOpen}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      // Each one a beat after the last. The stagger is the difference
+      // between tiles appearing and a shelf being laid out in front of
+      // somebody.
+      className={`tile-rise group flex items-center rounded-2xl border backdrop-blur-xl transition-all duration-500 hover:-translate-y-1 ${
+        wide ? 'col-span-2 flex-row gap-5 px-6 py-5 text-left' : 'flex-col gap-3 p-5 text-center'
+      }`}
+      style={{ animationDelay: `${delay}ms`, ...tileStyle(space, accent, { hover }) }}
+    >
+      {/* The icon an admin gave the dashboard, at the size a home screen
+          draws one. A dashboard nobody has given an icon gets the app's
+          own mark rather than an empty square. */}
+      <SpaceIcon
+        space={space}
+        request={256}
+        size={wide ? 30 : 26}
+        className={`home-mark rounded-2xl border shadow-inner transition-transform duration-500 group-hover:scale-105 ${
+          wide ? 'h-20 w-20' : 'h-16 w-16'
+        }`}
+        ground={false}
+      />
+      <span className={`flex min-w-0 flex-col ${wide ? 'flex-1 gap-1.5' : 'w-full gap-3'}`}>
+        <span
+          className={`w-full truncate font-medium tracking-wide ${wide ? 'text-[15px]' : 'text-[13px]'}`}
+          style={{ color: 'var(--home-ink)' }}
+          title={space.name}
+        >
+          {space.name || DEFAULT_SPACE_NAME}
+        </span>
+        <span className="text-[10px] uppercase tracking-[0.18em]" style={{ color: 'var(--home-muted)' }}>
+          {pages > 0 ? `${pages} ${pages === 1 ? 'page' : 'pages'}` : 'Empty'}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/**
+ * One tile, while it is being arranged.
+ *
+ * Everything a dashboard IS on this screen -- its name, its icon and where
+ * it sits -- edited on the tile itself rather than in a list somewhere
+ * else. The tile stays the size it will be, so the name that fits and the
+ * icon that reads are the ones being looked at while they are chosen.
+ *
+ * It writes as it is typed, like the rest of the app. There is no Save and
+ * no Cancel because there was no dialog: the thing on screen IS the
+ * document, and the way back is to type again.
+ */
+function TileEditor({ space, accent, pages, dragging, over, onSave, onDelete, onDragStart, onDragOver, onDrop, onDragEnd }) {
+  const set = (patch) => onSave({ ...space, ...patch })
+  // Fill and Fit are about how an IMAGE sits in its square. An emoji or
+  // the app's own glyph is drawn at a fixed size whatever this says, so on
+  // those the buttons would be pressed and nothing would move -- which
+  // reads as broken. They stay visible, and say what they are waiting for.
+  const hasImage = spaceMark(space).kind === 'image'
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move'
+        onDragStart()
+      }}
+      onDragOver={(e) => {
+        // Without this the browser refuses the drop and the cursor says so.
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        onDragOver()
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        onDrop()
+      }}
+      onDragEnd={onDragEnd}
+      className={`flex flex-col gap-2 rounded-2xl border p-3 text-center backdrop-blur-xl transition-all ${
+        dragging ? 'opacity-40' : ''
+      } ${isWide(space) ? 'col-span-2' : ''}`}
+      style={tileStyle(space, accent, { hover: over })}
+    >
+      <div className="flex items-center gap-1.5">
+        <GripVertical size={13} className="shrink-0 cursor-grab" style={{ color: 'var(--home-faint)' }} />
+        <span className="text-[10px] uppercase tracking-[0.18em]" style={{ color: 'var(--home-muted)' }}>
+          {pages > 0 ? `${pages} ${pages === 1 ? 'page' : 'pages'}` : 'Empty'}
+        </span>
+        {/* The first dashboard cannot be deleted: it is where everything
+            that predates dashboards lives, and there is no second place
+            for it to go. */}
+        {space.id !== DEFAULT_SPACE && (
+          <button
+            onClick={onDelete}
+            title="Delete this dashboard"
+            className="ml-auto rounded p-0.5 transition-colors hover:bg-rose-500/20 hover:text-rose-500"
+            style={{ color: 'var(--home-faint)' }}
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <SpaceIcon
+                      space={space}
+                      request={256}
+                      size={26}
+                      className="home-mark h-16 w-16 rounded-2xl border shadow-inner transition-transform duration-500 group-hover:scale-105"
+                      ground={false}
+                    />
+        <input
+          value={space.icon || ''}
+          onChange={(e) => set({ icon: e.target.value.slice(0, 2) })}
+          placeholder="🏠"
+          title="An emoji. An icon image below wins over it."
+          className="home-field w-11 shrink-0 rounded-lg border px-1 py-1.5 text-center text-base"
+        />
+      </div>
+
+      <input
+        value={space.name || ''}
+        onChange={(e) => set({ name: e.target.value })}
+        placeholder="Dashboard name"
+        className="home-field w-full rounded-lg border px-2 py-1.5 text-[13px]"
+      />
+
+      <input
+        value={space.iconUrl || ''}
+        onChange={(e) => set({ iconUrl: e.target.value.trim() })}
+        placeholder="Icon image link"
+        title="A square image, drawn as this dashboard's app icon. Blank uses the emoji."
+        className="home-field w-full rounded-lg border px-2 py-1 text-[10px]"
+      />
+
+      {/* --- how the tile is drawn ------------------------------------
+          A finish rather than a colour box. A tile is one of a set and has
+          to go on champagne, on ivory and on black; a free hex is how one
+          dashboard ends up lime green on a gold ground. See lib/spaceTile.js. */}
+      <div className="flex flex-wrap justify-center gap-1 pt-0.5">
+        {TILE_TINTS.map((t) => {
+          const on = tintOf(space).value === t.value
+          return (
+            <button
+              key={t.value || 'auto'}
+              onClick={() => set({ tint: t.value || undefined })}
+              title={t.hint || t.label}
+              aria-label={t.label}
+              aria-pressed={on}
+              className="h-5 w-5 rounded-md border transition-transform hover:scale-110"
+              // An OUTLINE marks the chosen one, not a ring: Tailwind draws
+              // a ring with `box-shadow`, and the swatch sets its own
+              // box-shadow from the tint -- so the ring would never appear
+              // on any swatch that had one.
+              style={{
+                ...tintSwatch(t, accent),
+                ...(on ? { outline: '2px solid var(--home-ink)', outlineOffset: '1px' } : null),
+              }}
+            />
+          )
+        })}
+      </div>
+
+      <div className="flex items-center gap-1 pt-0.5">
+        {/* Fill or fit. Not a taste: a wide wordmark cropped to its middle
+            third is a property of the file, and only the person looking at
+            it knows. */}
+        {ICON_FITS.map((f) => {
+          const on = (space.iconFit === 'fit' ? 'fit' : 'fill') === f.value
+          return (
+            <button
+              key={f.value}
+              onClick={() => set({ iconFit: f.value === 'fit' ? 'fit' : undefined })}
+              disabled={!hasImage}
+              aria-pressed={on}
+              title={hasImage ? f.hint : 'Add an icon image link first -- Fill and Fit only change images.'}
+              className={`flex-1 rounded-md border px-1 py-0.5 text-[9px] uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                on ? 'home-chip-on' : 'home-chip'
+              }`}
+            >
+              {f.label}
+            </button>
+          )
+        })}
+        {/* One dashboard is usually the one people open, and a home screen
+            that says so is quicker than eight identical squares. */}
+        <button
+          onClick={() => set({ wide: isWide(space) ? undefined : true })}
+          aria-pressed={isWide(space)}
+          title={isWide(space) ? 'Back to one column' : 'Give it two columns'}
+          className={`flex-1 rounded-md border px-1 py-0.5 text-[9px] uppercase tracking-wider transition-colors ${
+            isWide(space) ? 'home-chip-on' : 'home-chip'
+          }`}
+        >
+          Wide
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -238,7 +573,7 @@ function Ground({ accent }) {
  * so the two are one place rather than a dark screen giving way to a grey
  * one.
  */
-function Shell({ name, accent, onSignOut, children }) {
+function Shell({ name, accent, onSignOut, editing, canEdit, onEditing, children }) {
   return (
     <div
       className="relative min-h-screen overflow-hidden px-4 py-14"
@@ -253,17 +588,45 @@ function Shell({ name, accent, onSignOut, children }) {
             <p className="text-[10px] uppercase tracking-[0.3em]" style={{ color: accent.sub }}>
               {name ? `Welcome back, ${name.split(' ')[0]}` : 'Welcome back'}
             </p>
-            <h1 className="mt-1 text-xl font-light tracking-wide text-white">Choose a dashboard</h1>
+            <h1 className="mt-1 text-xl font-light tracking-wide" style={{ color: 'var(--home-ink)' }}>
+              {editing ? 'Arrange the dashboards' : 'Choose a dashboard'}
+            </h1>
           </div>
+
+          {/* Arranging is a MODE, not a second screen: the tiles being
+              rearranged are the tiles everybody sees, at the size they see
+              them. Admins only -- for everyone else it is not there at
+              all rather than there and refused. */}
+          {canEdit && (
+            <button
+              onClick={() => onEditing(!editing)}
+              className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+                editing ? 'home-chip-on' : 'home-chip'
+              }`}
+            >
+              {editing ? <Check size={12} /> : <Settings size={12} />}
+              {editing ? 'Done' : 'Arrange'}
+            </button>
+          )}
+
           {/* There is no sidebar here, and a screen somebody can be stuck
               on with no way out is not a home screen. */}
           <button
             onClick={onSignOut}
-            className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-white/45 transition-colors hover:border-amber-200/30 hover:text-amber-50/80"
+            className={`home-chip flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+              canEdit ? '' : 'ml-auto'
+            }`}
           >
             <LogOut size={12} /> Sign out
           </button>
         </div>
+
+        {editing && (
+          <p className="mb-4 text-[11px]" style={{ color: 'var(--home-muted)' }}>
+            Drag a tile onto another to put it there. Names and icons save as you type — an image link wins over
+            the emoji, and neither leaves the app’s own mark.
+          </p>
+        )}
 
         <span aria-hidden className="vault-rule mb-8 block w-full opacity-40" />
 

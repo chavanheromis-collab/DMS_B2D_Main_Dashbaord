@@ -124,8 +124,12 @@ test('EVERY widget gets it, because it runs in one place rather than fifteen', (
   // The page assembles a widget's rows; that is where a rule about which
   // rows a widget has belongs.
   assert.equal((dashboard.match(/applyRowConditions\(/g) || []).length, 3)
-  assert.ok(dashboard.includes('applyRowConditions( blended ? blended.rows : rowsByLabel[widget.tab] || [], widget, widget.tab, dateOrder )'))
-  assert.ok(dashboard.includes('applyRowConditions( blended ? blended.unfiltered : rawRowsByLabel[widget.tab] || [], widget, widget.tab, dateOrder )'))
+  // `rule` is the widget's own, less any conditions a blend already ran on
+  // its second tab before the join; `headers` lets a whole-widget condition
+  // written on another of its tabs apply here too. See lib/rowConditions.js.
+  assert.ok(dashboard.includes('applyRowConditions( blended ? blended.rows : rowsByLabel[widget.tab] || [], rule, widget.tab, dateOrder, headers )'))
+  assert.ok(dashboard.includes('applyRowConditions( blended ? blended.unfiltered : rawRowsByLabel[widget.tab] || [], rule, widget.tab, dateOrder, headers )'))
+  assert.ok(dashboard.includes('const rule = afterJoinByWidget[widget.id] || widget'))
 })
 
 test('the rule runs BEFORE the widget’s own controls', () => {

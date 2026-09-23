@@ -15,7 +15,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useLocalState } from '../hooks/usePageData'
 import { groupPages, navLabelFor } from '../lib/workspace'
 import { PageIcon } from './PageIcon.jsx'
-import SpaceMenu from './SpaceMenu.jsx'
+import SpaceButton from './SpaceButton.jsx'
 
 export const SIDEBAR_WIDTH = 248
 export const SIDEBAR_RAIL = 64
@@ -43,10 +43,6 @@ export default function Sidebar({
   // a folder of pages; see lib/spaces.js.
   spaces = [],
   spaceId,
-  onSpace,
-  // { [spaceId]: pages this person can open there } -- what the switcher
-  // says about each name. See spacePageCounts in lib/spaces.js.
-  spaceCounts = {},
   // The page's own backdrop colour, so the sidebar sits WITH the dashboard
   // rather than beside it -- see lib/pageBackground.js. Null means the page
   // has no backdrop of its own and the stock panel is right.
@@ -122,18 +118,18 @@ export default function Sidebar({
   const renderBody = (collapsed) => (
     <div className="flex h-full flex-col">
       {/* --- Which dashboard, + collapse --------------------------------
-          The name at the top IS the switcher: the thing that says where you
-          are is the thing to press to go somewhere else. It stays reachable
-          on the rail, which is where the old picker went missing -- picking
-          a page collapses the sidebar on purpose, and that is exactly when
-          somebody next wants to leave for another dashboard. One dashboard
-          draws the name and no menu. See SpaceMenu. */}
+          The name at the top is the way OUT: the thing that says where you
+          are is the thing to press to go somewhere else, and where it goes
+          is the tiles -- the one screen dashboards are chosen from. It
+          stays reachable on the rail, which is where the old picker went
+          missing: picking a page collapses the sidebar on purpose, and
+          that is exactly when somebody next wants to leave for another
+          dashboard. One dashboard draws the name and no button, because
+          the tiles would send them straight back. See SpaceButton. */}
       <div className={`flex items-center gap-2 px-3 py-3 ${collapsed ? 'justify-center' : ''}`}>
-        <SpaceMenu
+        <SpaceButton
           spaces={spaces}
           spaceId={spaceId}
-          onSpace={onSpace}
-          counts={spaceCounts}
           collapsed={collapsed}
           onPicked={onCloseMobile}
         />

@@ -25,8 +25,6 @@ export default function AppShell({
   // dashboard belongs -- see lib/spaces.js.
   spaces,
   spaceId,
-  onSpace,
-  spaceCounts,
   // The page's backdrop colour, passed straight through -- the sidebar is
   // what wears it.
   surface,
@@ -98,8 +96,6 @@ export default function AppShell({
         pages={pages}
         spaces={spaces}
         spaceId={spaceId}
-        onSpace={onSpace}
-        spaceCounts={spaceCounts}
         surface={surface}
         peeking={peeking && collapsed}
         onPeekEnter={allowed || peeking ? keepOpen : undefined}

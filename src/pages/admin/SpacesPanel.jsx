@@ -1,10 +1,16 @@
 import { useState } from 'react'
-import { deleteDoc, doc, setDoc } from 'firebase/firestore'
-import { Check, Link2, Plus, Trash2 } from 'lucide-react'
+import { deleteField, doc, setDoc } from 'firebase/firestore'
+import { Check, Filter, Link2, Plus, Trash2 } from 'lucide-react'
 import { db } from '../../firebase'
 import { stripUndefined } from '../../lib/firestoreSafe'
 import { useSpace } from '../../context/SpaceContext.jsx'
-import { DEFAULT_SPACE, emptySpace, shareLink, spaceContents } from '../../lib/spaces'
+import { useAuth } from '../../context/AuthContext.jsx'
+import { confirmAndPurge } from '../../lib/purgeClient'
+import { DEFAULT_SPACE, DEFAULT_SPACE_NAME, emptySpace, shareLink, spaceContents } from '../../lib/spaces'
+import { sharesAllFilters, withSpace, withoutSpace } from '../../lib/membership'
+import SpaceIcon from '../../components/SpaceIcon.jsx'
+import { HOME_DOC } from '../../lib/homeEntrance'
+import EntrancePanel from './EntrancePanel.jsx'
 
 /**
  * The account's dashboards.
@@ -20,6 +26,7 @@ import { DEFAULT_SPACE, emptySpace, shareLink, spaceContents } from '../../lib/s
  */
 export default function SpacesPanel({ pages, sources }) {
   const { spaces, spaceId, chooseSpace } = useSpace()
+  const { getIdToken } = useAuth()
   const [busy, setBusy] = useState('')
   const [copied, setCopied] = useState('')
 
@@ -46,29 +53,39 @@ export default function SpacesPanel({ pages, sources }) {
     }
   }
 
+  // Back to sharing named filters with every dashboard -- the field
+  // DELETED, because absent is what "everything" means (see
+  // `filterPagesFor`) and a merge that merely leaves it out keeps the list.
+  const shareAllFilters = async (space) => {
+    setBusy(space.id)
+    try {
+      await setDoc(doc(db, 'spaces', space.id), { ...stripUndefined(space), filtersFrom: deleteField() }, { merge: true })
+    } finally {
+      setBusy('')
+    }
+  }
+
   const add = async () => {
     const space = emptySpace('New dashboard', spaces.length)
     await save(space)
     chooseSpace(space.id)
   }
 
+  // Completely -- the same flow as the tiles page, so the two ask the same
+  // question in the same words. See lib/purge.js.
   const remove = async (space) => {
-    const held = spaceContents(space.id, pages, sources)
-    // The count out loud, because "Delete dashboard?" and "Delete 14 pages
-    // and 3 sheet connections?" are different questions and only the second
-    // one is true.
-    const what = [
-      held.pages ? `${held.pages} page${held.pages === 1 ? '' : 's'}` : '',
-      held.sources ? `${held.sources} sheet connection${held.sources === 1 ? '' : 's'}` : '',
-    ]
-      .filter(Boolean)
-      .join(' and ')
-    const warning = what
-      ? `Delete “${space.name}”? Its ${what} stay in the database but nothing will show them.`
-      : `Delete “${space.name}”? It is empty.`
-    if (!window.confirm(warning)) return
-    await deleteDoc(doc(db, 'spaces', space.id))
-    if (spaceId === space.id) chooseSpace(DEFAULT_SPACE)
+    setBusy(space.id)
+    try {
+      const gone = await confirmAndPurge({
+        getIdToken,
+        kind: 'space',
+        id: space.id,
+        name: space.name || DEFAULT_SPACE_NAME,
+      })
+      if (gone && spaceId === space.id) chooseSpace(DEFAULT_SPACE)
+    } finally {
+      setBusy('')
+    }
   }
 
   return (
@@ -76,8 +93,9 @@ export default function SpacesPanel({ pages, sources }) {
       <div>
         <h2 className="text-sm font-semibold text-ink">Dashboards</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Each one is a dashboard of its own — its own pages, its own spreadsheets, its own entrance. People
-          see a dashboard when they have been given a page inside it, so there is nothing extra to grant.
+          Each one is a dashboard of its own — its own pages, spreadsheets, entrance, named filters and people.
+          Nothing is shared between them unless you choose to: spreadsheets under Data Sources, named filters
+          below, people by importing them in Users &amp; access.
         </p>
       </div>
 
@@ -88,22 +106,36 @@ export default function SpacesPanel({ pages, sources }) {
           return (
             <li
               key={space.id}
-              className={`flex items-center gap-2 rounded-lg border p-2 ${
+              className={`rounded-lg border p-2 ${
                 open ? 'border-indigo-300 bg-indigo-50/60' : 'border-slate-200 bg-white'
               }`}
             >
+              <div className="flex items-center gap-2">
+              {/* What the tile on the way in wears. An image beats the
+                  emoji and the emoji beats the app's own mark -- see
+                  `spaceMark`. Shown here as it will be drawn there, because
+                  a URL box with no picture beside it is a field nobody can
+                  tell they have got wrong. */}
+              <SpaceIcon space={space} className="h-9 w-9 rounded-lg border border-slate-200" size={18} request={96} />
               <input
                 value={space.icon || ''}
                 onChange={(e) => save({ ...space, icon: e.target.value.slice(0, 2) })}
                 placeholder="🏠"
-                className="w-10 rounded border border-slate-200 px-1 py-1 text-center text-sm"
-                title="An emoji, so it can be picked out of the list at a glance"
+                className="w-10 shrink-0 rounded border border-slate-200 px-1 py-1 text-center text-sm"
+                title="An emoji, so it can be picked out of the list at a glance. An icon image below wins over it."
               />
               <input
                 value={space.name || ''}
                 onChange={(e) => save({ ...space, name: e.target.value })}
                 placeholder="Dashboard name"
                 className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-sm"
+              />
+              <input
+                value={space.iconUrl || ''}
+                onChange={(e) => save({ ...space, iconUrl: e.target.value.trim() })}
+                placeholder="App icon image link — optional"
+                className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-xs"
+                title="A square image, drawn as this dashboard's app icon on the way in. Blank uses the emoji."
               />
               <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
                 {held.pages} page{held.pages === 1 ? '' : 's'} · {held.sources} sheet
@@ -152,6 +184,20 @@ export default function SpacesPanel({ pages, sources }) {
                   <Trash2 size={13} />
                 </button>
               )}
+              </div>
+
+              <FilterSharing
+                space={space}
+                others={spaces.filter((sp) => sp.id !== space.id)}
+                onPick={(id, on) =>
+                  save({
+                    ...space,
+                    filtersFrom: on ? withSpace(space.filtersFrom, id) : withoutSpace(space.filtersFrom, id),
+                  })
+                }
+                onKeepOwn={() => save({ ...space, filtersFrom: [] })}
+                onShareAll={() => shareAllFilters(space)}
+              />
             </li>
           )
         })}
@@ -174,6 +220,76 @@ export default function SpacesPanel({ pages, sources }) {
         A new dashboard starts empty. Connect its spreadsheets under Data Sources, add its pages, and give it
         its own entrance — all of them apply to whichever dashboard is open here.
       </p>
+
+      {/* The account's own way in, edited by the SAME form a dashboard's
+          entrance is -- see EntrancePanel. It is not any dashboard's, so
+          it sits under the list of them rather than inside one. */}
+      <div className="mt-4 border-t border-slate-200 pt-4">
+        <EntrancePanel docId={HOME_DOC} variant="home" />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Whose named filters this dashboard can use.
+ *
+ * A named filter is a condition set somebody gave a name on a widget, and
+ * every picker lists them. Shared across dashboards, one team's
+ * "Active West Region" turns up in another team's pickers, pointing at
+ * tabs that dashboard may not even read.
+ *
+ * A dashboard made before this shares with all of them, because widgets
+ * there may already rely on a filter defined elsewhere -- and a filter
+ * that goes missing matches NOTHING, emptying the widget with no warning.
+ * So the switch to "its own" is offered, never made for anybody.
+ */
+function FilterSharing({ space, others, onPick, onKeepOwn, onShareAll }) {
+  const all = sharesAllFilters(space)
+  const from = Array.isArray(space.filtersFrom) ? space.filtersFrom : []
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-11 text-[11px] text-slate-500">
+      <Filter size={11} className="text-slate-400" />
+      <span>Named filters:</span>
+      {all ? (
+        <>
+          <span className="text-slate-400">shared with every dashboard</span>
+          {others.length > 0 && (
+            <button
+              onClick={onKeepOwn}
+              className="rounded-full border border-slate-200 bg-white px-2 py-0.5 hover:bg-slate-50"
+              title="Only this dashboard's own named filters -- then pick any others to borrow"
+            >
+              Keep to this dashboard
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="text-slate-400">its own{others.length > 0 ? ', and borrowed from' : ''}</span>
+          {others.map((sp) => {
+            const on = from.includes(sp.id)
+            return (
+              <button
+                key={sp.id}
+                onClick={() => onPick(sp.id, !on)}
+                aria-pressed={on}
+                className={`rounded-full border px-2 py-0.5 transition-colors ${
+                  on ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                {on && <Check size={10} className="mr-0.5 inline" />}
+                {sp.name || DEFAULT_SPACE_NAME}
+              </button>
+            )
+          })}
+          {others.length > 0 && (
+            <button onClick={onShareAll} className="ml-1 text-slate-400 underline hover:text-slate-600">
+              share with all
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }

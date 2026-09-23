@@ -3,6 +3,9 @@ import { addDoc, collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDo
 import { db } from '../firebase'
 import { useAuth } from '../context/AuthContext.jsx'
 import { MESSAGING_PREFS, defaultToneOf, isTone, messageDoc, replyDoc, withId } from '../lib/messages'
+import { useSpace } from '../context/SpaceContext.jsx'
+import { broadcastHere, inRoster } from '../lib/membership'
+import { usePeopleSettings } from './useWorkspace'
 
 /**
  * The messages this person can see, live.
@@ -23,6 +26,8 @@ import { MESSAGING_PREFS, defaultToneOf, isTone, messageDoc, replyDoc, withId } 
 export function useMessages() {
   const { user } = useAuth()
   const uid = user?.uid
+  const { spaceId } = useSpace()
+  const { perDashboard } = usePeopleSettings()
 
   const [mine, setMine] = useState([])
   const [everyone, setEveryone] = useState([])
@@ -67,11 +72,21 @@ export function useMessages() {
   }, [uid])
 
   // A message to everyone that also names you arrives down both listeners.
+  //
+  // "Everyone" means everyone in THIS dashboard once each dashboard has its
+  // own people: a broadcast carries the dashboard it was sent from, and one
+  // from another dashboard is not shown here. A broadcast from before that
+  // carries none and stays visible everywhere. See `broadcastHere`.
+  //
+  // This keeps each dashboard's announcements to its own people; it is not
+  // a wall -- the rules still let anybody signed in read a broadcast.
   const messages = useMemo(() => {
     const byId = new Map()
-    for (const m of [...mine, ...everyone]) byId.set(m.id, m)
+    for (const m of [...mine, ...everyone]) {
+      if (broadcastHere(m, spaceId, perDashboard)) byId.set(m.id, m)
+    }
     return [...byId.values()]
-  }, [mine, everyone])
+  }, [mine, everyone, spaceId, perDashboard])
 
   return { messages, loading, error }
 }
@@ -84,6 +99,7 @@ export function useMessages() {
  */
 export function useMessageActions() {
   const { user, userDoc } = useAuth()
+  const { spaceId } = useSpace()
 
   const sender = useMemo(
     () => ({ uid: user?.uid, name: userDoc?.name || user?.displayName, email: user?.email }),
@@ -99,9 +115,13 @@ export function useMessageActions() {
       // what they are addressed in -- without this they could not see the
       // replies to their own question.
       if (document.audience !== 'all') document.to = withId(document.to, sender.uid)
+      // A broadcast belongs to the dashboard it was sent from. A message to
+      // named people does not: it is between persons, whichever dashboard
+      // they happen to be looking at.
+      else document.space = spaceId
       return addDoc(collection(db, 'messages'), document)
     },
-    [sender]
+    [sender, spaceId]
   )
 
   const markRead = useCallback(
@@ -156,6 +176,8 @@ export function useMessageActions() {
  */
 export function usePeople() {
   const { user } = useAuth()
+  const { spaceId } = useSpace()
+  const { perDashboard } = usePeopleSettings()
   const [people, setPeople] = useState([])
 
   useEffect(() => {
@@ -174,8 +196,15 @@ export function usePeople() {
     )
   }, [user?.uid])
 
+  // `byId` is EVERYBODY, so a name in an old conversation or on an
+  // incoming call still resolves whichever dashboard is open. `people` --
+  // who can be picked to send to -- is this dashboard's. See `inRoster`.
   const byId = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p])), [people])
-  return { people, byId }
+  const roster = useMemo(
+    () => people.filter((p) => inRoster(p, spaceId, perDashboard)),
+    [people, spaceId, perDashboard]
+  )
+  return { people: roster, byId }
 }
 
 /**

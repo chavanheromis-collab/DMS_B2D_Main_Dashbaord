@@ -371,7 +371,8 @@ test('the workspace narrows to one dashboard, without a query', () => {
   // Everything stored before dashboards existed carries no space at all,
   // and a `where` clause would return none of it.
   const hook = src('src/hooks/useWorkspace.js')
-  assert.ok(hook.includes('inSpace(sources, spaceId)'))
+  // Its own sources and any lent to it -- see `sourcesFor`.
+  assert.ok(hook.includes('sourcesFor(sources, spaceId)'))
   assert.ok(hook.includes('sortPages(inSpace(pages, spaceId))'))
   assert.ok(!hook.includes('where('), 'no query filter, which legacy documents would fail')
 })
@@ -388,8 +389,12 @@ test('each dashboard reads its own entrance', () => {
   const hook = src('src/hooks/useWorkspace.js')
   assert.ok(hook.includes("doc(db, 'settings', entranceDocId(spaceId))"))
   const panel = src('src/pages/admin/EntrancePanel.jsx')
-  assert.ok(panel.includes("doc(db, 'settings', entranceDocId(spaceId))"))
-  assert.ok(panel.includes('[spaceId]'), 'and re-reads when the dashboard changes')
+  // The editor takes the document as a prop now -- one form edits a
+  // dashboard's entrance and the account's way in -- and defaults to
+  // whichever dashboard is open.
+  assert.ok(panel.includes('const settingsDoc = docId || entranceDocId(spaceId)'))
+  assert.ok(panel.includes("doc(db, 'settings', settingsDoc)"))
+  assert.ok(panel.includes('[settingsDoc]'), 'and re-reads when the document changes')
 })
 
 test('a new page or sheet belongs to the dashboard it was made in', () => {
@@ -398,67 +403,73 @@ test('a new page or sheet belongs to the dashboard it was made in', () => {
   const dash = src('src/pages/Dashboard.jsx')
   assert.ok(dash.includes("stampSpace({ ...emptyPage(), id, name: 'New page' }, spaceId)"))
   const admin = src('src/pages/Admin.jsx')
-  assert.ok(admin.includes('stampSpace(source, spaceId)'))
+  // Only a source with no dashboard yet is stamped: one lent by another
+  // dashboard keeps its owner, or saving it here would move it here.
+  assert.ok(admin.includes('rest.space ? rest : stampSpace(rest, spaceId)'))
   assert.ok(admin.includes('stampSpace({ ...next, id }, spaceId)'))
 })
 
 test('the admin panel administers one dashboard at a time', () => {
   const admin = src('src/pages/Admin.jsx')
-  assert.ok(admin.includes('inSpace(allSources, spaceId)'))
+  assert.ok(admin.includes('sourcesFor(allSources, spaceId)'))
   assert.ok(admin.includes('inSpace(allPages, spaceId)'))
 })
 
-test('the switcher is only a menu when there is a choice', () => {
-  // A picker offering one option is furniture that has to be read before
-  // it can be ignored -- so one dashboard draws its NAME and no button.
-  const menu = src('src/components/SpaceMenu.jsx')
-  assert.ok(menu.includes('const choosable = spaces.length > 1'))
-  assert.ok(menu.includes('if (!choosable) {'))
-  const dash = src('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('spaces={allowedSpaces}'), 'and it lists only what this person may open')
-})
-
-test('the dashboard you are in is the button that leaves it', () => {
-  // The name at the top of the sidebar was already saying where you are
-  // and doing nothing else. The old <select> underneath it is gone rather
-  // than left beside it -- two switchers is one too many.
+test('there is ONE place a dashboard is chosen, and the sidebar is not it', () => {
+  // The sidebar's dropdown was a second, smaller copy of the tiles: every
+  // change to how a dashboard presents itself had to be made twice, and
+  // the cramped copy was the one people actually used. It is gone, not
+  // hidden -- along with the <select> it had already replaced.
   const bar = src('src/components/Sidebar.jsx')
-  assert.ok(bar.includes('<SpaceMenu'))
-  assert.equal(/<select/.test(bar), false, 'the old picker is gone, not hidden')
-  assert.ok(bar.includes('spaces={spaces}') && bar.includes('onSpace={onSpace}'))
+  assert.ok(bar.includes('<SpaceButton'))
+  assert.equal(/<select/.test(bar), false, 'the original picker is still gone')
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/components/SpaceMenu.jsx')), false)
+  const button = src('src/components/SpaceButton.jsx')
+  assert.equal(/createPortal/.test(button), false, 'and no menu grew back in its place')
 })
 
-test('the menu is reachable from the icon rail, where the old one vanished', () => {
+test('the dashboard you are in is the door out to the rest', () => {
+  // The name at the top was already saying where you are and doing nothing
+  // else. Pressing it goes to the tiles -- WITH the threshold, because
+  // going back out to pick a dashboard is arriving, and tiles appearing
+  // instantly under a sidebar that is still there read as a stuck menu.
+  const button = src('src/components/SpaceButton.jsx')
+  assert.ok(button.includes("navigate('/dashboards', { state: { intro: true } })"))
+  const dash = src('src/pages/Dashboard.jsx')
+  assert.ok(dash.includes('spaces={allowedSpaces}'), 'and it knows only what this person may open')
+})
+
+test('a choice of one is not a choice, so it is not a button either', () => {
+  // The tiles would take one look at a single grant and send them straight
+  // back, so a button there would visibly do nothing.
+  const button = src('src/components/SpaceButton.jsx')
+  assert.ok(button.includes('const choosable = spaces.length > 1'))
+  assert.ok(button.includes('if (!choosable) {'))
+  assert.ok(button.includes('{tile}'), 'the name and mark still show -- they say where you are')
+})
+
+test('the way out is reachable from the icon rail, where the old picker vanished', () => {
   // Picking a page collapses the sidebar on purpose, which is exactly when
   // somebody next wants to leave for another dashboard -- so `collapsed`
-  // moves the menu beside the rail rather than removing it.
-  const menu = src('src/components/SpaceMenu.jsx')
-  assert.ok(menu.includes('const left = collapsed ? box.right + 8 : box.left'))
-  assert.ok(menu.includes('const top = collapsed ? box.top : box.bottom + 6'))
+  // shrinks the button to the logo tile rather than removing it.
+  const button = src('src/components/SpaceButton.jsx')
+  assert.ok(button.includes('collapsed ? \'rounded-lg transition-transform hover:scale-105\''))
+  assert.ok(button.includes('{!collapsed && ('), 'the name is what goes, not the button')
   const bar = src('src/components/Sidebar.jsx')
   assert.ok(bar.includes('collapsed={collapsed}'))
 })
 
-test('the menu is drawn on the body, not inside the sidebar it opens from', () => {
-  // The sidebar stacks at z-30 and the canvas beside it has things at z-40
-  // and above, so a menu opening out of the rail and over the canvas would
-  // be painted on by whatever it opened over -- which nothing inside the
-  // sidebar can fix. Same answer as the column filter menu.
-  const menu = src('src/components/SpaceMenu.jsx')
-  assert.ok(menu.includes('createPortal('))
-  assert.ok(menu.includes('document.body'))
-  assert.ok(menu.includes("position: 'fixed'"))
-  // Measured first, drawn second: off-screen until there is a rectangle to
-  // place it against.
-  assert.ok(menu.includes("{ left: -9999, top: -9999, visibility: 'hidden' }"))
-})
-
-test('the menu says which one you are in, and closes the way every other one does', () => {
-  const menu = src('src/components/SpaceMenu.jsx')
-  assert.ok(menu.includes('const here = space.id === spaceId'))
-  assert.ok(menu.includes('<Check size={13}'))
-  assert.ok(menu.includes("document.addEventListener('mousedown', onDown)"))
-  assert.ok(menu.includes("if (event.key === 'Escape') setOpen(false)"))
+test('nothing is left behind wiring a switcher that is gone', () => {
+  // The menu had to choose the space AND the page in one gesture or the
+  // canvas flickered through an empty state. The tiles already do both, so
+  // the counts, the callback and the props that fed it all go with it --
+  // dead plumbing is the next person's wrong turn.
+  for (const file of ['src/pages/Dashboard.jsx', 'src/components/AppShell.jsx', 'src/components/Sidebar.jsx']) {
+    const body = src(file)
+    assert.equal(/goToSpace|spaceCounts/.test(body), false, file)
+  }
+  // The lib functions stay: the tiles count pages too.
+  assert.ok(src('src/pages/SpacesHome.jsx').includes('spacePageCounts(allPages, accessByPage, isAdmin)'))
 })
 
 test('a dashboard nobody can open is not the one they land in', () => {
@@ -579,7 +590,7 @@ test('the question is asked once per load, not on every route change', () => {
   assert.ok(app.includes('if (chooserDecided) return'))
   assert.ok(app.includes('chooserDecided = true'))
   assert.ok(app.includes('<ChooserOnEntry />'))
-  assert.ok(app.includes("opensChooser(pathname, navigationType())"))
+  assert.ok(app.includes('opensChooser(pathname, navigationType(), freshArrival())'))
 })
 
 test('a reader with one dashboard keeps their place across a refresh', () => {
@@ -588,7 +599,8 @@ test('a reader with one dashboard keeps their place across a refresh', () => {
   const app = src('src/App.jsx')
   assert.ok(app.includes("navigate('/dashboards', { replace: true, state: { from: pathname } })"))
   const home = src('src/pages/SpacesHome.jsx')
-  assert.ok(home.includes("const cameFrom = useLocation().state?.from"))
+  assert.ok(home.includes('const nav = useLocation().state'))
+  assert.ok(home.includes('const cameFrom = nav?.from'))
   assert.ok(home.includes("if (back.startsWith('/d/')) {"))
 })
 
@@ -607,20 +619,75 @@ test('the entrance waits while a dashboard is being chosen', () => {
   assert.ok(splash.includes('setShow(true)'))
 })
 
-test('it is held from the FIRST render of a load that is going to ask', () => {
-  // A frame of the last dashboard's entrance before the chooser is exactly
-  // what this exists to stop, so the decision cannot wait for an effect.
-  const app = src('src/App.jsx')
-  assert.ok(app.includes('const splash = useSplash(choosing)'))
-  assert.ok(app.includes("pathname.startsWith('/dashboards')"))
-  assert.ok(app.includes('!chooserDecided && opensChooser(pathname, navigationType())'))
+test('the root is a waypoint, and never paints a dashboard nobody asked for', () => {
+  // What made signing in look wrong: `/` names no page, but it drew the
+  // whole shell -- sidebar, header, "Loading workspace…" -- while the
+  // effect read the workspace and sent somebody on. The page then landed
+  // under it and only THEN did the entrance drop over the top of a
+  // dashboard that was already on screen: an entrance to a room somebody
+  // is standing in.
+  const dash = src('src/pages/Dashboard.jsx')
+  assert.ok(
+    dash.includes('if (!pageId && (wsLoading || visiblePages.length > 0 || allowedSpaces.length > 1)) {')
+  )
+  assert.ok(dash.includes('return <Booting label="Opening your dashboard" />'))
+  assert.ok(dash.includes("import Booting, { CanvasSkeleton } from '../components/Booting.jsx'"))
 })
 
-test('a shared dashboard link waits too, from the other side', () => {
-  // /s/<dashboard> names one the browser is not in yet: playing before
-  // SpaceLink has switched would play the last one's and change rooms.
+test('but signed in with nowhere to go is a destination, not a wait', () => {
+  // A boot screen that never ends is a worse answer than an honest empty
+  // one, so the three conditions are all about having somewhere to send
+  // them: still reading, a page to open, or a dashboard to choose.
+  const dash = src('src/pages/Dashboard.jsx')
+  const at = dash.indexOf('if (!pageId && (wsLoading')
+  const guard = dash.slice(at, at + 120)
+  assert.ok(guard.includes('visiblePages.length > 0'))
+  assert.ok(guard.includes('allowedSpaces.length > 1'))
+  // And a URL that names a page is never a waypoint, however stale it is.
+  assert.ok(guard.includes('!pageId &&'))
+})
+
+test('the entrance plays when a dashboard is open, and at no other time', () => {
+  // Stated as what it IS rather than as a list of the places it is not.
+  // The list was wrong twice -- see the two tests below, which are the
+  // bugs it let through.
   const app = src('src/App.jsx')
-  assert.ok(app.includes("pathname.startsWith('/s/')"))
+  assert.ok(app.includes("const inDashboard = pathname.startsWith('/d/') || pathname.startsWith('/admin')"))
+  assert.ok(app.includes('const splash = useSplash(!inDashboard)'))
+})
+
+test('it never plays over the sign-in screen', () => {
+  // It did: held at the root, released the moment the redirect to /login
+  // landed -- so the form painted, the last-remembered dashboard's
+  // entrance covered it, and it lifted back to the form. To a first-time
+  // visitor that is somebody else's brand over a login box.
+  const app = src('src/App.jsx')
+  const at = app.indexOf('const inDashboard =')
+  const rule = app.slice(at, at + 160)
+  assert.equal(/\/login/.test(rule), false, '/login is not a dashboard')
+  assert.equal(/\/pending/.test(rule), false, 'nor is the pending screen')
+})
+
+test('nor over the chooser, on top of the threshold', () => {
+  // It did: signing in lands on `/`, which is not the chooser yet, so the
+  // entrance started -- and a hold can only ever start it, never take it
+  // back, so it was still up when the tiles arrived underneath.
+  const app = src('src/App.jsx')
+  const at = app.indexOf('const inDashboard =')
+  assert.equal(/\/dashboards/.test(app.slice(at, at + 160)), false, 'the chooser is not a dashboard')
+  // `/` is not one either: it is where sign-in lands and where the canvas
+  // decides what to do next.
+  assert.equal(/pathname === '\/'/.test(app.slice(at, at + 160)), false)
+})
+
+test('a shared dashboard link plays the dashboard it names, not the last one', () => {
+  // /s/<dashboard> is not a dashboard page, so nothing plays there. By the
+  // time SpaceLink has switched and the canvas has landed on /d/<page>,
+  // `spaceId` is the one that was asked for.
+  const app = src('src/App.jsx')
+  const at = app.indexOf('const inDashboard =')
+  assert.equal(/\/s\//.test(app.slice(at, at + 160)), false)
+  assert.ok(app.includes('<Navigate to="/" replace state={{ space }} />'))
 })
 
 test('the entrance that plays is the chosen dashboard’s own', () => {
@@ -637,16 +704,22 @@ test('the threshold plays once per load, and only where there is a choice', () =
   // Set on DISMISSAL, not on mount -- StrictMode mounts twice in
   // development and a flag set at mount would never let it play.
   assert.ok(intro.includes('const done = useCallback(() => { playedThisLoad = true'))
-  assert.ok(intro.includes('!playedThisLoad && !prefersReducedMotion()'))
+  assert.ok(intro.includes('!prefersReducedMotion() && (asked || (arriving && !playedThisLoad))'))
 
   const home = src('src/pages/SpacesHome.jsx')
-  assert.ok(home.includes('if (settling || allowed.length === 1) return <Ground />'), 'no threshold for one')
-  assert.ok(home.includes('{intro.show && <ChooserIntro'))
+  assert.ok(
+    home.includes('if (settling || allowed.length === 1) return <Ground accent={accent} />'),
+    'no threshold for one'
+  )
+  assert.ok(
+    home.includes('{introShowing && homeIsOn(home) && ('),
+    'and not at all when an admin turned it off'
+  )
 })
 
 test('the threshold is escapable three ways, like the entrance it precedes', () => {
   const intro = src('src/components/ChooserIntro.jsx')
-  assert.ok(intro.includes('const timer = setTimeout(finish, HOLD_MS)'), 'the timer')
+  assert.ok(intro.includes('const timer = setTimeout(finish, homeHold(home))'), 'the timer, as long as the admin set')
   assert.ok(intro.includes("window.addEventListener('keydown', onKey)"), 'any key')
   assert.ok(intro.includes('onClick={finish}'), 'a click')
   // One guarded exit for all three, so a click landing with the timer
@@ -682,12 +755,12 @@ test('nothing is decided until the grants have landed', () => {
 test('switching dashboards lands on a page of it, rather than on none', () => {
   // The flicker: the URL still named a page of the dashboard being left,
   // so for a render or two there was no page at all and the canvas drew
-  // its empty state. The space and the URL now change together.
-  const dash = src('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('const goToSpace = useCallback('))
-  assert.ok(dash.includes('pagesInSpaceFor(allPages, accessByPage, isAdmin, id)'))
-  assert.ok(dash.includes('if (first) navigate(`/d/${first.id}`)'))
-  assert.ok(dash.includes('onSpace={goToSpace}'), 'and the switcher goes through it')
+  // its empty state. Whoever switches has to choose the space and the page
+  // together -- which is now only the tiles, since the sidebar's menu that
+  // was the other caller is gone.
+  const home = src('src/pages/SpacesHome.jsx')
+  assert.ok(home.includes('pagesInSpaceFor(allPages, accessByPage, isAdmin, id)'))
+  assert.ok(home.includes('chooseSpace('))
 })
 
 test('and the admin panel hands that link over', () => {
@@ -776,10 +849,14 @@ test('nothing at all is no dashboards, not one empty one', () => {
   assert.deepEqual(pagesBySpace([], []), [])
 })
 
-test('the access panel is handed every page on the account, not one dashboard', () => {
-  // A panel showing the pages of whichever dashboard an admin happened to
-  // have open would hide every grant that mattered on the others.
+test('the access panel can still see every page on the account', () => {
+  // A panel that could only show the dashboard an admin happened to have
+  // open would hide every grant that mattered on the others. It now opens
+  // on that dashboard's people -- the job done most -- and "All people"
+  // is the same panel over every page, so nothing is out of reach.
   const admin = src('src/pages/Admin.jsx')
-  assert.ok(admin.includes('<UsersPanel pages={allPages}'))
-  assert.ok(!admin.includes('<UsersPanel pages={pages}'))
+  assert.ok(admin.includes('<UsersPanel pages={pages} allPages={allPages}'))
+  const panel = src('src/pages/admin/UsersPanel.jsx')
+  assert.ok(panel.includes("const pages = view === 'space' ? spacePages : allPages"))
+  assert.ok(panel.includes("{ value: 'all', label: 'All people', n: users.length }"))
 })

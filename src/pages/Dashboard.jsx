@@ -7,12 +7,11 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useSpace } from '../context/SpaceContext.jsx'
 import {
   activeSpace,
-  pagesInSpaceFor,
   spaceForPage,
-  spacePageCounts,
   spacesForUser,
   stampSpace,
 } from '../lib/spaces'
+import { filterPagesFor } from '../lib/membership'
 import StickyNotes from '../components/StickyNotes.jsx'
 import { NotesLayerProvider } from '../context/NotesLayer.jsx'
 import { newNote } from '../lib/stickyNotes'
@@ -30,7 +29,14 @@ import {
   settlePending,
 } from '../lib/pendingEdits'
 import { applyFilters, buildKeyBridge, filterIsActive, matchesConditions } from '../lib/filterEngine'
-import { applyRowConditions } from '../lib/rowConditions'
+import {
+  MULTI_TAB_TYPES,
+  applyRowConditions,
+  applyRowConditionsByTab,
+  blendSplit,
+  hasRowConditions,
+  narrowRows,
+} from '../lib/rowConditions'
 import { isVisible } from '../lib/visibility'
 import { mergeDraft } from '../lib/editMode'
 import { canDrop, dragPages, orderPages, personalOrder } from '../lib/pageOrder'
@@ -116,7 +122,7 @@ import FlowWidget from '../components/widgets/FlowWidget.jsx'
 import FilterPanelWidget from '../components/widgets/FilterPanelWidget.jsx'
 import DumbbellWidget, { SunburstWidget } from '../components/widgets/RelationWidgets.jsx'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
-import { CanvasSkeleton } from '../components/Booting.jsx'
+import Booting, { CanvasSkeleton } from '../components/Booting.jsx'
 import LeaderboardWidget from '../components/widgets/LeaderboardWidget.jsx'
 import TableWidget from '../components/widgets/TableWidget.jsx'
 import ChartWidget from '../components/widgets/ChartWidget.jsx'
@@ -198,7 +204,10 @@ export default function Dashboard() {
   const { pages, allPages, sourcesById, sources, loading: wsLoading } = useWorkspace(spaceId)
   // Every widget's named conditions, so a condition or a calculated column
   // on any page can use one by name. See lib/namedFilters.js.
-  const namedFilters = useNamedFilters(allPages)
+  // This dashboard's named filters, and those of any dashboard it has been
+  // told to borrow from. See `filterPagesFor` in lib/membership.js.
+  const filterPages = useMemo(() => filterPagesFor(allPages, spaces, spaceId), [allPages, spaces, spaceId])
+  const namedFilters = useNamedFilters(filterPages)
   // Grants for EVERY page in the account, not just this dashboard's: which
   // dashboards this person may open is decided by the pages they can see in
   // each, so the answer needs all of them.
@@ -207,14 +216,6 @@ export default function Dashboard() {
   const allowedSpaces = useMemo(
     () => spacesForUser(spaces, allPages, accessByPage, isAdmin),
     [spaces, allPages, accessByPage, isAdmin]
-  )
-
-  // What the switcher says about each name: how many pages this person can
-  // actually open in that dashboard. Counted from the same grants that
-  // decide which dashboards are offered, so the two cannot disagree.
-  const spaceCounts = useMemo(
-    () => spacePageCounts(allPages, accessByPage, isAdmin),
-    [allPages, accessByPage, isAdmin]
   )
 
   // The dashboard the URL is asking for. A link to a page IS a link to the
@@ -354,37 +355,11 @@ export default function Dashboard() {
     [allowedPages, pageOrder]
   )
 
-  /**
-   * Going to another dashboard: choose it AND land on a page of it, in the
-   * same gesture.
-   *
-   * Choosing alone was the flicker. The URL still named a page of the
-   * dashboard being left, which is not a page of the one being entered --
-   * so for a render or two `page` was null, the canvas drew its empty
-   * state, the heading fell back to "Dashboard" and the backdrop dropped
-   * to the default, and only then did the "no page in the URL" effect
-   * below navigate somewhere real. Nobody asked for that screen and it was
-   * on for long enough to see.
-   *
-   * Picking the page HERE closes that window: the space and the URL change
-   * together, so the first render after the switch already has the page it
-   * is going to draw.
-   */
-  const goToSpace = useCallback(
-    (id) => {
-      if (!id || id === spaceId) return
-      chooseSpace(id)
-      const first = orderPages(
-        sidebarPages(pagesInSpaceFor(allPages, accessByPage, isAdmin, id)),
-        pageOrder
-      )[0]
-      // No page there to land on -- an empty dashboard an admin is still
-      // building. The effect below then has nothing to do either, and the
-      // canvas says so rather than being sent somewhere that is not there.
-      if (first) navigate(`/d/${first.id}`)
-    },
-    [spaceId, chooseSpace, allPages, accessByPage, isAdmin, pageOrder, navigate]
-  )
+  // Switching dashboards is NOT done from here any more. It was, and the
+  // sidebar's menu had to choose the space and the page in one gesture or
+  // the canvas flickered through an empty state on the way. The tiles do
+  // both too -- see SpacesHome's `firstPageOf` -- and doing it in one
+  // place is what let the menu go. See components/SpaceButton.jsx.
 
   const savedPage = pages.find((p) => p.id === pageId) || null
   // The page as it should be DRAWN: saved, with whatever the settings form
@@ -882,6 +857,31 @@ export default function Dashboard() {
   // Per widget, and only for widgets that asked for it. The join runs on
   // rows that are ALREADY filtered on both sides, so a filter on either tab
   // narrows the blended result exactly as someone would expect.
+  // A blended widget's rule, split: the conditions set to "only this tab"
+  // on a brought-in column narrow the SECOND tab before the join; the rest
+  // test the joined rows. Worked out twice because the join runs on the
+  // widgets as stored (tabs as refs) and the drawing on the same widgets
+  // with tabs renamed to labels -- each half is taken from the copy its
+  // own rows are keyed by. See `blendSplit` in lib/rowConditions.js.
+  const beforeJoinByWidget = useMemo(() => {
+    const out = {}
+    for (const w of allowedWidgets) {
+      if (!blendIsReady(w.blend)) continue
+      const { before } = blendSplit(w, scopedByRef[w.tab]?.headers || [], scopedByRef[w.blend.ref]?.headers || [])
+      if (before.length) out[w.id] = before
+    }
+    return out
+  }, [allowedWidgets, scopedByRef])
+
+  const afterJoinByWidget = useMemo(() => {
+    const out = {}
+    for (const w of view.widgets) {
+      if (!blendIsReady(w.blend)) continue
+      out[w.id] = blendSplit(w, headersByLabel[w.tab] || [], scopedByRef[w.blend.ref]?.headers || []).rest
+    }
+    return out
+  }, [view.widgets, headersByLabel, scopedByRef])
+
   const blendedByWidget = useMemo(() => {
     const out = {}
     for (const w of allowedWidgets) {
@@ -890,7 +890,9 @@ export default function Dashboard() {
       // one; each widget then picks between them according to its own
       // `ignoreFilters` setting, exactly as it does for an unblended tab.
       const left = filteredByRef[w.tab] || []
-      const right = filteredByRef[w.blend.ref] || []
+      const before = beforeJoinByWidget[w.id] || []
+      const match = w.rowMatch === 'any' ? 'any' : 'all'
+      const right = narrowRows(filteredByRef[w.blend.ref] || [], before, match, dateOrder)
       out[w.id] = {
         rows: blendRows(left, right, w.blend, scopedByRef[w.blend.ref]?.headers || [], dateOrder),
         headers: blendedHeaders(
@@ -902,7 +904,7 @@ export default function Dashboard() {
         // never "before this reader's row limit".
         unfiltered: blendRows(
           scopedByRef[w.tab]?.rows || [],
-          scopedByRef[w.blend.ref]?.rows || [],
+          narrowRows(scopedByRef[w.blend.ref]?.rows || [], before, match, dateOrder),
           w.blend,
           scopedByRef[w.blend.ref]?.headers || [],
           dateOrder
@@ -910,7 +912,25 @@ export default function Dashboard() {
       }
     }
     return out
-  }, [allowedWidgets, filteredByRef, scopedByRef, dateOrder])
+  }, [allowedWidgets, filteredByRef, scopedByRef, beforeJoinByWidget, dateOrder])
+
+  // The widgets handed every tab's rows -- a KPI's comparison tab, a
+  // pipeline's stages, a flow's trees -- get their rule over the whole map:
+  // "only this tab" narrows the tab a condition names, "whole widget" every
+  // tab it reads that has the column. Before this their rule reached only
+  // the one list of rows they were handed, so on a pipeline or a flow it
+  // did nothing at all. See `applyRowConditionsByTab`.
+  const ruledTabsByWidget = useMemo(() => {
+    const out = {}
+    for (const w of view.widgets) {
+      if (!MULTI_TAB_TYPES.includes(w.type) || !hasRowConditions(w)) continue
+      out[w.id] = {
+        rows: applyRowConditionsByTab(rowsByLabel, w, headersByLabel, dateOrder),
+        raw: applyRowConditionsByTab(rawRowsByLabel, w, headersByLabel, dateOrder),
+      }
+    }
+    return out
+  }, [view.widgets, rowsByLabel, rawRowsByLabel, headersByLabel, dateOrder])
 
   // --- Interaction -------------------------------------------------------
   /**
@@ -2089,11 +2109,18 @@ export default function Dashboard() {
                 // all of them without any of them learning anything. Before
                 // its own controls, because a rule is what the widget IS and
                 // a control is somebody narrowing it.
+                // A blended widget's rule without the conditions already
+                // applied to its second tab before the join. `headers` lets
+                // a "whole widget" condition written on another of its tabs
+                // apply here too, wherever this tab has the column.
+                const rule = afterJoinByWidget[widget.id] || widget
+                const ruledTabs = ruledTabsByWidget[widget.id]
                 const preControl = applyRowConditions(
                   blended ? blended.rows : rowsByLabel[widget.tab] || [],
-                  widget,
+                  rule,
                   widget.tab,
-                  dateOrder
+                  dateOrder,
+                  headers
                 )
                 // Worth showing at all? Asked of the rows this widget
                 // would have drawn -- after the page filters, so something
@@ -2129,9 +2156,10 @@ export default function Dashboard() {
                   : preControl
                 const unfilteredBase = applyRowConditions(
                   blended ? blended.unfiltered : rawRowsByLabel[widget.tab] || [],
-                  widget,
+                  rule,
                   widget.tab,
-                  dateOrder
+                  dateOrder,
+                  headers
                 )
                 const unfiltered = myControls.length
                   ? applyWidgetControls(unfilteredBase, myControls, myValues, dateOrder)
@@ -2381,8 +2409,8 @@ export default function Dashboard() {
                         {widget.type === 'kpi' && (
                           <KpiWidget
                             {...common}
-                            rowsByTab={rowsByLabel}
-                            rawRowsByTab={rawRowsByLabel}
+                            rowsByTab={ruledTabs?.rows || rowsByLabel}
+                            rawRowsByTab={ruledTabs?.raw || rawRowsByLabel}
                             onCrossFilter={drill}
                             isDrilled={crossFilters.some((c) => c.id === `kpi_${widget.id}`)}
                           />
@@ -2449,8 +2477,8 @@ export default function Dashboard() {
                         {widget.type === 'pipeline' && (
                           <PipelineWidget
                             widget={widget}
-                            rowsByTab={rowsByLabel}
-                            rawRowsByTab={rawRowsByLabel}
+                            rowsByTab={ruledTabs?.rows || rowsByLabel}
+                            rawRowsByTab={ruledTabs?.raw || rawRowsByLabel}
                             crossFilters={crossFilters}
                             onCrossFilter={drill}
                             dateOrder={dateOrder}
@@ -2483,21 +2511,21 @@ export default function Dashboard() {
                             // here.
                             rowsByTab={
                               myControls.length
-                                ? applyWidgetControlsByTab(rowsByLabel, myControls, myValues, {
+                                ? applyWidgetControlsByTab(ruledTabs?.rows || rowsByLabel, myControls, myValues, {
                                     dateOrder,
                                     primaryTab: widget.tab,
                                     headersByTab: headersByLabel,
                                   })
-                                : rowsByLabel
+                                : ruledTabs?.rows || rowsByLabel
                             }
                             rawRowsByTab={
                               myControls.length
-                                ? applyWidgetControlsByTab(rawRowsByLabel, myControls, myValues, {
+                                ? applyWidgetControlsByTab(ruledTabs?.raw || rawRowsByLabel, myControls, myValues, {
                                     dateOrder,
                                     primaryTab: widget.tab,
                                     headersByTab: headersByLabel,
                                   })
-                                : rawRowsByLabel
+                                : ruledTabs?.raw || rawRowsByLabel
                             }
                             headersByTab={headersByLabel}
                             crossFilters={crossFilters}
@@ -2750,6 +2778,30 @@ export default function Dashboard() {
     setEditTarget({ kind: 'page' })
   }
 
+  /**
+   * The root is a WAYPOINT, not a destination.
+   *
+   * `/` names no page. The effect above reads the workspace and sends
+   * somebody on -- to their first page, or to the chooser -- and until it
+   * has, there is nothing here anybody was meant to look at.
+   *
+   * It was drawing the whole shell in the meantime: sidebar, header, and a
+   * "Loading workspace…" card. Which is what made signing in look wrong.
+   * The shell appeared, the page landed under it, and only THEN did the
+   * entrance drop over the top of a dashboard that was already on screen
+   * -- an entrance to a room somebody is standing in.
+   *
+   * So the waypoint says what it is and nothing more, and the entrance
+   * arrives over it rather than after it.
+   *
+   * Only while there is somewhere to go. Signed in with no pages at all is
+   * a real destination -- the message below says so -- and a boot screen
+   * that never ends would be a worse answer than an honest empty one.
+   */
+  if (!pageId && (wsLoading || visiblePages.length > 0 || allowedSpaces.length > 1)) {
+    return <Booting label="Opening your dashboard" />
+  }
+
   return (
     <>
       {/* This page's own backdrop, on its own fixed layers BEHIND everything.
@@ -2780,8 +2832,6 @@ export default function Dashboard() {
         surface={sidebarSurface(page?.background)}
         spaces={allowedSpaces}
         spaceId={spaceId}
-        onSpace={goToSpace}
-        spaceCounts={spaceCounts}
         pages={visiblePages}
         activePageId={pageId}
         title={page?.name || 'Dashboard'}

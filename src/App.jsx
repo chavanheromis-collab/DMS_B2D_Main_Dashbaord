@@ -15,6 +15,7 @@ import { applyFavicon, faviconHref } from './lib/favicon'
 import { PresenceHeartbeat } from './hooks/usePresence'
 import CallCenter from './components/CallCenter.jsx'
 import { opensChooser } from './lib/spaces'
+import { freshArrival } from './lib/arrival'
 
 /**
  * The admin panel, fetched only when somebody opens it.
@@ -50,10 +51,16 @@ function navigationType() {
 /**
  * The tiles, on the way in.
  *
- * Opening the app -- or refreshing it -- goes to the dashboard chooser
- * rather than to wherever the URL happened to be pointing, so the answer
- * to "which dashboard am I working in today" is asked once, every time,
- * while the entrance is still playing over the top of it.
+ * ARRIVING at the app -- opening it in a new tab, or coming back to one
+ * that has been sitting since before lunch -- goes to the dashboard
+ * chooser rather than to wherever the URL happened to be pointing, so the
+ * answer to "which dashboard am I working in today" is asked while the
+ * threshold is still playing over the top of it.
+ *
+ * Carrying on a visit does not. A refresh a few minutes after the last one
+ * is somebody pulling newer numbers out of a sheet, and it keeps their
+ * place -- see lib/arrival.js for where the line is drawn and why it is
+ * drawn between loads rather than off a heartbeat.
  *
  * It only ever REDIRECTS. Whether the chooser is a screen anybody actually
  * sees is SpacesHome's business: one dashboard opens straight into itself
@@ -71,7 +78,7 @@ function ChooserOnEntry() {
     // sees the chooser, so being quietly moved to its first page on every
     // refresh would be losing their place for a screen they never saw --
     // SpacesHome puts them back. With a choice to make, the tiles win.
-    if (opensChooser(pathname, navigationType())) {
+    if (opensChooser(pathname, navigationType(), freshArrival())) {
       navigate('/dashboards', { replace: true, state: { from: pathname } })
     }
     // Once, on the load. Deliberately not re-run when the path changes.
@@ -127,24 +134,30 @@ function LegacyPageRedirect() {
 
 export default function App() {
   const { authLoading } = useAuth()
-  // Whether this load is on its way to the dashboard chooser -- either it
-  // is there now, or the gate below is about to send it. Both are held
-  // the same way: the entrance belongs to a dashboard, and until one has
-  // been chosen there is no entrance to play. Read straight rather than
-  // waited for, because "already showing" is a decision that has to be
-  // right on the FIRST render: a frame of the last dashboard's entrance
-  // before the chooser is exactly what this exists to stop.
-  //
-  // A /s/ share link is held for the same reason from the other side: it
-  // names a dashboard the browser is not in yet, so playing the entrance
-  // before SpaceLink has switched would play the last one's and then
-  // change rooms.
+  /**
+   * The entrance plays when a DASHBOARD is open, and at no other time.
+   *
+   * Stated as what it IS rather than as a list of the places it is not,
+   * which is what the first attempt did and what made it wrong twice:
+   *
+   *   IT PLAYED OVER THE SIGN-IN SCREEN. Held at the root, released the
+   *   moment the redirect to /login landed -- so the form painted, the
+   *   last-remembered dashboard's entrance covered it, and it lifted back
+   *   to the form. To a first-time visitor that is somebody else's brand
+   *   over a login box.
+   *
+   *   IT PLAYED OVER THE CHOOSER. Signing in lands on `/`, which is not
+   *   the chooser yet, so the entrance started -- and the hold can only
+   *   ever start it, never take it back, so it was still up when the
+   *   tiles arrived underneath. Two entrances at once, the wrong one on
+   *   top.
+   *
+   * `/admin` counts as a dashboard: the panel edits whichever one is open,
+   * and refreshing it has always played that one's entrance.
+   */
   const { pathname } = useLocation()
-  const choosing =
-    pathname.startsWith('/dashboards') ||
-    pathname.startsWith('/s/') ||
-    (!chooserDecided && opensChooser(pathname, navigationType()))
-  const splash = useSplash(choosing)
+  const inDashboard = pathname.startsWith('/d/') || pathname.startsWith('/admin')
+  const splash = useSplash(!inDashboard)
   // The entrance of the dashboard this browser was last in. Each has its
   // own brand, and coming back to a different one's would read as landing
   // in the wrong account.

@@ -154,17 +154,21 @@ export function spacesForUser(spaces, pages, accessByPage, isAdmin) {
 /**
  * Does opening the app at this URL land on the dashboard chooser?
  *
- * Asked ONCE per page load, which is what makes it "every refresh" rather
- * than a wall across every click: the entrance plays, the tiles are behind
- * it, and from then on the app navigates normally until the next load.
+ * Asked ONCE per page load: the tiles belong to ARRIVING, not to every
+ * click inside a visit, so the app navigates normally from then on.
  *
  * Two arrivals count as coming in through the front door:
  *
  *   THE ROOT, however it was reached. Nothing in `/` names a dashboard, so
- *   there is nothing to honour and a question to ask.
+ *   there is nothing to honour and a question to ask. Always -- this one
+ *   is not about ceremony, it is that there is no other answer.
  *
- *   A RELOAD of a page. Refreshing is starting the app again -- the same
- *   gesture as opening it -- so it asks again.
+ *   A RELOAD of a page, BUT ONLY AFTER THE TAB HAS BEEN AWAY. Refreshing
+ *   is starting the app again, and it is also how somebody pulls fresh
+ *   numbers out of a sheet twice a minute. Throwing the second person back
+ *   to the tiles loses their place to ask a question they answered a
+ *   moment ago, so the reload only asks once the visit has gone cold --
+ *   see `isFreshArrival` in lib/arrival.js for what cold means.
  *
  * Everything else is somebody being SENT somewhere and is left alone: a
  * link to a page, a shared /s/ link to a dashboard, the admin panel, the
@@ -173,11 +177,15 @@ export function spacesForUser(spaces, pages, accessByPage, isAdmin) {
  * word for how this document was loaded ('reload', 'navigate',
  * 'back_forward'); anything unrecognised is treated as a fresh navigation,
  * because guessing "reload" would break exactly those links.
+ *
+ * `fresh` defaults to true, which is the answer a browser that cannot
+ * remember its last load gives -- and the behaviour this had before it
+ * could ask.
  */
-export function opensChooser(pathname, navigationType) {
+export function opensChooser(pathname, navigationType, fresh = true) {
   const path = String(pathname || '/')
   if (path === '/') return true
-  return path.startsWith('/d/') && navigationType === 'reload'
+  return fresh && path.startsWith('/d/') && navigationType === 'reload'
 }
 
 /**
@@ -282,6 +290,10 @@ export function emptySpace(name = 'New dashboard', order = 0) {
     // dashboard nobody has dressed still looks like something.
     iconUrl: '',
     order,
+    // Shares no named filters with any other dashboard until an admin
+    // says it should. A dashboard made before this has no such field and
+    // keeps sharing everything -- see `filterPagesFor` in lib/membership.js.
+    filtersFrom: [],
   }
 }
 

@@ -437,6 +437,8 @@ test('nothing routes a widget-level blend into a flow', () => {
     path.join(path.resolve(import.meta.dirname, '..'), 'pages/Dashboard.jsx'),
     'utf8'
   )
-  assert.match(dash, /rowsByTab=\{rowsByLabel\}/)
+  // The page's map, or that map narrowed by the widget's OWN rule -- never
+  // a blended one.
+  assert.match(dash, /rowsByTab=\{ruledTabs\?\.rows \|\| rowsByLabel\}/)
   assert.equal(/blendedTabs/.test(dash), false)
 })

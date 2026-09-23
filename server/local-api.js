@@ -10,6 +10,7 @@ import express from 'express'
 import sheetsHandler from '../api/sheets.js'
 import driveHandler from '../api/drive.js'
 import chatImageHandler from '../api/chatImage.js'
+import purgeHandler from '../api/purge.js'
 
 const PORT = process.env.LOCAL_API_PORT || 3001
 
@@ -44,6 +45,16 @@ app.all('/api/drive', (req, res) => {
 app.all('/api/chatImage', (req, res) => {
   chatImageHandler(req, res).catch((err) => {
     console.error('Unhandled error in /api/chatImage:', err)
+    if (!res.headersSent) res.status(500).json({ error: 'Internal error' })
+  })
+})
+
+// Deleting a dashboard or a person completely. Mounted for the same
+// reason as the others: a delete button that works deployed and fails on
+// a developer's machine is one nobody can test.
+app.all('/api/purge', (req, res) => {
+  purgeHandler(req, res).catch((err) => {
+    console.error('Unhandled error in /api/purge:', err)
     if (!res.headersSent) res.status(500).json({ error: 'Internal error' })
   })
 })

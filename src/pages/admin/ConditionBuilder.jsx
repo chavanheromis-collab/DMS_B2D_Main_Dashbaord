@@ -127,7 +127,7 @@ export function OperatorValue({
  * one tab). Both are normalised here so a raw "src_a1::MASTER" never reaches
  * the screen.
  */
-export default function ConditionBuilder({ conditions, match = 'all', tabs, tabHeaders, onChange, compact, name, onName }) {
+export default function ConditionBuilder({ conditions, match = 'all', tabs, tabHeaders, onChange, compact, name, onName, scope = null }) {
   const { labelFor, valuesFor } = useWorkspaceCtx()
   const options = toTabOptions(tabs, labelFor)
   const columnsOf = (tab) => tabHeaders?.[tab] || []
@@ -226,6 +226,22 @@ export default function ConditionBuilder({ conditions, match = 'all', tabs, tabH
                   tab={cond.tab}
                 />
               </div>
+              {/* Whole widget, or only one tab's rows -- offered only where
+                  the two differ: on a blend, for a column the blend brought
+                  in; on a widget reading several tabs, for every condition.
+                  An unsaved choice shows what the condition has always done
+                  there. See `scopeOf` in lib/rowConditions.js. */}
+              {scope && scope.applies(cond) && (
+                <Select
+                  value={cond.scope === 'widget' || cond.scope === 'tab' ? cond.scope : scope.fallback}
+                  onChange={(v) => setCondition(ci, { scope: v })}
+                  options={[
+                    { value: 'widget', label: 'Whole widget' },
+                    { value: 'tab', label: `Only ${labelFor?.(scope.tabOf(cond)) || 'this tab'} data` },
+                  ]}
+                  className={`${compact ? 'w-40' : 'w-48'} ${off ? 'opacity-40' : ''}`}
+                />
+              )}
               {off && (
                 <span className="text-[10px] italic text-slate-400" title="Skipped -- the rest of the set still runs">
                   off

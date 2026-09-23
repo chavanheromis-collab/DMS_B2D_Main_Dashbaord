@@ -233,8 +233,10 @@ const read = (p) =>
 
 test('the Flow widget is handed its own controls, narrowed per tab, not the raw map', () => {
   const dash = read('pages/Dashboard.jsx')
-  assert.ok(dash.includes("applyWidgetControlsByTab(rowsByLabel, myControls, myValues, {"))
-  assert.ok(dash.includes("applyWidgetControlsByTab(rawRowsByLabel, myControls, myValues, {"))
+  // Over the map its own rule has already narrowed -- see
+  // `applyRowConditionsByTab` -- or the page's map when it has none.
+  assert.ok(dash.includes("applyWidgetControlsByTab(ruledTabs?.rows || rowsByLabel, myControls, myValues, {"))
+  assert.ok(dash.includes("applyWidgetControlsByTab(ruledTabs?.raw || rawRowsByLabel, myControls, myValues, {"))
   // Both calls are scoped to this widget's own tab and headers, and the
   // flow still falls back to the raw maps when it has no controls at all.
   assert.ok(dash.includes('primaryTab: widget.tab,'))

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { accentOf, homeHold, homeVars, markBox } from '../lib/homeEntrance'
+import { accentOf, homeHold, homeVars, isDark } from '../lib/homeEntrance'
+import { LOGO, MAIN_LOGO, logoBox } from '../lib/branding'
 import { useImageFallback } from '../hooks/useImageFallback'
 
 // ---------------------------------------------------------------------
@@ -30,6 +31,16 @@ import { useImageFallback } from '../hooks/useImageFallback'
 //   IT PLAYS ONCE PER LOAD. Module state, set on dismissal rather than on
 //   mount, exactly as the entrance tracks its own -- see SplashScreen.jsx
 //   for why that distinction matters under StrictMode.
+//
+//   IT PLAYS ON ARRIVAL, NOT ON EVERY LOAD. A refresh to pull newer
+//   numbers out of a sheet is not somebody walking in, and a front door
+//   that opens four times an hour is a door people learn to click past
+//   without looking. See lib/arrival.js.
+//
+// Which leaves one way to see it on purpose: pressing the dashboard's name
+// in the sidebar. That is somebody asking to go back out to the tiles, and
+// asking is the best reason there is to play it -- so an asked-for
+// threshold overrides both the once-per-load flag and the arrival clock.
 
 /** How long the lift takes. Matches `.vault-lift` in index.css. */
 const LIFT_MS = 760
@@ -44,9 +55,23 @@ function prefersReducedMotion() {
   }
 }
 
-/** Whether the threshold should play at all, and how it ends. */
-export function useChooserIntro() {
-  const [show, setShow] = useState(() => !playedThisLoad && !prefersReducedMotion())
+/**
+ * Whether the threshold should play at all, and how it ends.
+ *
+ * `arriving` is the clock's answer -- a new tab, or a tab that has been
+ * away long enough that coming back is coming in. `asked` is somebody
+ * pressing the dashboard's name to come out here, which beats the clock
+ * and beats having played already: it is the one case where a person
+ * explicitly wanted this screen.
+ *
+ * Reduced motion beats both. A full-screen animation is the exact thing
+ * that setting is set for, and there is nothing behind the threshold that
+ * is not also on the page underneath it.
+ */
+export function useChooserIntro({ arriving = true, asked = false } = {}) {
+  const [show, setShow] = useState(
+    () => !prefersReducedMotion() && (asked || (arriving && !playedThisLoad))
+  )
 
   const done = useCallback(() => {
     playedThisLoad = true
@@ -68,13 +93,26 @@ export function useChooserIntro() {
  */
 export default function ChooserIntro({ home, brand, tagline, onDone }) {
   const accent = accentOf(home)
-  const box = markBox(home)
+  // What lifts a mark off the ground it is on. The same soft halo that
+  // makes a logo glow on near-black turns into a smear on ivory.
+  const glow = isDark(accent)
+    ? 'drop-shadow(0 0 38px rgba(148, 163, 184, 0.35))'
+    : 'drop-shadow(0 10px 22px rgba(60, 46, 24, 0.20))'
+  // BOTH marks, exactly as a dashboard's entrance draws them -- the
+  // group's above the division's, which is how a business with two of them
+  // says it. They are the same fields, edited by the same form, so the way
+  // in cannot end up showing fewer of them than the entrance it precedes.
+  //
   // Through the shared fallback, which is what stops a mark "not loading":
   // a Drive link has several endpoints and only some of them answer for
   // any given file. See hooks/useImageFallback.js.
-  const mark = useImageFallback(home?.logoUrl, box.request)
+  const mainBox = logoBox(home, MAIN_LOGO)
+  const mainMark = useImageFallback(home?.[MAIN_LOGO.url], mainBox.request)
+  const box = logoBox(home, LOGO)
+  const mark = useImageFallback(home?.[LOGO.url], box.request)
   const [leaving, setLeaving] = useState(false)
   const doneRef = useRef(false)
+  const liftTimer = useRef(null)
 
   const finish = useCallback(() => {
     if (doneRef.current) return
@@ -82,7 +120,7 @@ export default function ChooserIntro({ home, brand, tagline, onDone }) {
     setLeaving(true)
     // The component stays mounted through the lift so the animation has
     // something to run on; the caller hears about it once it is over.
-    setTimeout(onDone, LIFT_MS)
+    liftTimer.current = setTimeout(onDone, LIFT_MS)
   }, [onDone])
 
   useEffect(() => {
@@ -95,6 +133,12 @@ export default function ChooserIntro({ home, brand, tagline, onDone }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finish])
+
+  // The lift is the one timer that outlives the gesture that started it.
+  // Somebody whose grants change mid-play -- or who skips straight through
+  // to a dashboard -- takes this component with them, and a timer still
+  // holding a callback into it is a write to something that is gone.
+  useEffect(() => () => clearTimeout(liftTimer.current), [])
 
   return (
     <div
@@ -116,19 +160,48 @@ export default function ChooserIntro({ home, brand, tagline, onDone }) {
             several dashboards reads. Nothing at all when none is set, which
             is a perfectly good threshold and what most accounts leave it
             at. */}
+        {mainMark.url && !mainMark.exhausted && (
+          <img
+            key={mainMark.url}
+            src={mainMark.url}
+            onError={mainMark.onError}
+            alt=""
+            referrerPolicy="no-referrer"
+            decoding="async"
+            className="vault-fade object-contain"
+            style={{
+              maxHeight: mainBox.height,
+              maxWidth: mainBox.maxWidth,
+              marginBottom: mainBox.gap,
+              // A glow lifts a mark off a dark ground and smears it on a
+              // pale one, so the pale rooms get a shadow instead.
+              filter: glow,
+            }}
+          />
+        )}
+
         {mark.url && !mark.exhausted && (
           <img
+            key={mark.url}
             src={mark.url}
             onError={mark.onError}
             alt=""
-            className="vault-fade mb-6 object-contain drop-shadow-[0_0_38px_rgba(148,163,184,0.35)]"
-            style={{ height: box.height, maxWidth: box.maxWidth }}
+            // Google refuses an image request carrying a referrer from an
+            // origin it does not know, which is every deployment of this
+            // dashboard -- without this a perfectly public file 403s.
+            referrerPolicy="no-referrer"
+            decoding="async"
+            className="vault-fade mb-6 object-contain"
+            style={{ maxHeight: box.height, maxWidth: box.maxWidth, filter: glow }}
           />
         )}
 
         <span className="vault-rule mb-7 w-28" style={{ animationDelay: '120ms' }} />
 
-        <h1 className="vault-word text-2xl font-light uppercase text-white sm:text-4xl">
+        {/* The colour comes from the palette, not from the class: the same
+            wordmark has to read as white on near-black and as espresso on
+            ivory, and only the sheen knows which. */}
+        <h1 className="vault-word text-2xl font-light uppercase sm:text-4xl" style={{ color: accent.ink }}>
           <span className="vault-sheen">{brand}</span>
         </h1>
 

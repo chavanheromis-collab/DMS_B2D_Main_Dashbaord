@@ -401,7 +401,12 @@ aside.fixed.right-0 {
 
 /* One slow pass of light across the name. `background-clip: text` rather
    than an overlay, so the sheen is IN the letters and not a bar sliding
-   over them. */
+   over them.
+
+   Both ends of the gradient are the INK rather than white, which is what
+   lets the same sweep work in a pale room: white letters with a gold
+   highlight on black, espresso letters with the same gold on ivory. A
+   hardcoded white base would have made every light palette invisible. */
 @keyframes vaultSheen {
   from { background-position: -140% 0; }
   to   { background-position: 240% 0; }
@@ -409,11 +414,11 @@ aside.fixed.right-0 {
 .vault-sheen {
   background-image: linear-gradient(
     100deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(255, 255, 255, 0.86) 38%,
+    var(--home-ink, rgba(255, 255, 255, 0.86)) 0%,
+    var(--home-ink, rgba(255, 255, 255, 0.86)) 38%,
     var(--home-sheen, rgba(255, 236, 190, 1)) 50%,
-    rgba(255, 255, 255, 0.86) 62%,
-    rgba(255, 255, 255, 0.86) 100%
+    var(--home-ink, rgba(255, 255, 255, 0.86)) 62%,
+    var(--home-ink, rgba(255, 255, 255, 0.86)) 100%
   );
   background-size: 220% 100%;
   -webkit-background-clip: text;
@@ -435,6 +440,60 @@ aside.fixed.right-0 {
   to   { opacity: 0; transform: translateY(-2.5%) scale(1.04); }
 }
 .vault-lift { animation: vaultLift 760ms cubic-bezier(0.7, 0, 0.84, 0) forwards; }
+
+/* The surfaces of the chooser, in whichever room the palette put them.
+   Every one of these reads a variable `homeVars` derived from the one
+   `dark` flag -- a translucent white card is invisible on a white ground,
+   so a pale room gets a real surface and a real shadow rather than a film
+   over nothing. */
+.home-tile {
+  background: var(--home-tile, rgba(255, 255, 255, 0.04));
+  border-color: var(--home-tile-edge, rgba(255, 245, 224, 0.1));
+  color: var(--home-ink, #fff);
+}
+.home-tile:hover {
+  background: var(--home-tile-hover, rgba(255, 255, 255, 0.07));
+  border-color: var(--home-tile-edge-hover, rgba(255, 224, 160, 0.3));
+  box-shadow: var(--home-tile-shadow, 0 24px 60px -20px rgba(212, 175, 110, 0.35));
+}
+/* The tile a drag is hovering over. Not a hover state: the pointer is on
+   the one being carried, not on this one. */
+.home-tile-over {
+  background: var(--home-tile-hover, rgba(255, 255, 255, 0.1));
+  border-color: var(--home-tile-edge-hover, rgba(255, 224, 160, 0.6));
+}
+
+/* The square behind an emoji or the app's own glyph. An image covers it. */
+.home-mark {
+  background: var(--home-field, rgba(255, 255, 255, 0.05));
+  border-color: var(--home-tile-edge, rgba(255, 245, 224, 0.15));
+  color: var(--home-ink, #fff);
+}
+
+.home-field {
+  background: var(--home-field, rgba(255, 255, 255, 0.05));
+  border-color: var(--home-edge, rgba(255, 255, 255, 0.1));
+  color: var(--home-ink, #fff);
+}
+.home-field::placeholder {
+  color: var(--home-faint, rgba(255, 255, 255, 0.45));
+  opacity: 0.7;
+}
+
+/* Sign out, and the Arrange toggle beside it. */
+.home-chip {
+  border-color: var(--home-edge, rgba(255, 255, 255, 0.1));
+  color: var(--home-faint, rgba(255, 255, 255, 0.45));
+}
+.home-chip:hover {
+  border-color: var(--home-tile-edge-hover, rgba(255, 224, 160, 0.3));
+  color: var(--home-ink, #fff);
+}
+.home-chip-on {
+  border-color: var(--home-tile-edge-hover, rgba(255, 224, 160, 0.5));
+  background: var(--home-tile-hover, rgba(255, 255, 255, 0.1));
+  color: var(--home-ink, #fff);
+}
 
 /* Each tile arrives a beat after the one before it. Staggered in the
    markup by delay, because six tiles is not enough to be worth a library
@@ -460,7 +519,7 @@ aside.fixed.right-0 {
   .vault-sheen {
     -webkit-background-clip: border-box;
     background-clip: border-box;
-    color: #fff;
+    color: var(--home-ink, #fff);
   }
 }
 
