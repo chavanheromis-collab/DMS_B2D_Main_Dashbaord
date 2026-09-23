@@ -12,8 +12,11 @@ import {
   offersRowOps,
   rowLimitOf,
   availableActions,
+  clearKeptNote,
   clearNote,
   clearPlan,
+  columnCount,
+  pickedClearColumns,
   canAdd,
   canDelete,
   canMove,
@@ -961,14 +964,73 @@ test('the confirm button carries the count, like every other one', () => {
   assert.equal(confirmLabel('clear', 1), 'Clear 1 row')
 })
 
+// --- picking which of them ------------------------------------------------
+// A clear took every column the person could write, which on an admin's
+// table is the whole row -- so "empty the two follow-up fields on these
+// eleven rows" was not a thing anybody could ask for. What the dialog picks
+// NARROWS the plan; it can never reach past it.
+
+const plan = { clear: ['Status', 'Remarks', 'Next call'], kept: ['Job'], locked: ['Amount'] }
+
+test('picking some columns empties those and leaves the rest alone', () => {
+  assert.deepEqual(pickedClearColumns(plan, ['Remarks']), ['Remarks'])
+  assert.deepEqual(pickedClearColumns(plan, ['Next call', 'Status']), ['Status', 'Next call'])
+})
+
+test('the order is the plan’s, not the order they happened to be ticked in', () => {
+  // So the sheet is cleared in one left-to-right sweep whatever order the
+  // boxes were pressed in -- see `ascendingRuns` in googleSheets.js.
+  assert.deepEqual(pickedClearColumns(plan, ['Next call', 'Remarks', 'Status']), [
+    'Status',
+    'Remarks',
+    'Next call',
+  ])
+})
+
+test('picking nothing at all means the whole plan, as a clear always meant', () => {
+  // What a request that predates the picker still means, so nothing
+  // already out there changes behaviour.
+  assert.deepEqual(pickedClearColumns(plan, []), plan.clear)
+  assert.deepEqual(pickedClearColumns(plan, undefined), plan.clear)
+  assert.deepEqual(pickedClearColumns(plan), plan.clear)
+})
+
+test('a column that is required, locked, or not there at all is not emptied by naming it', () => {
+  // The whole reason the browser is allowed a say: the worst a crafted
+  // request can do is empty FEWER columns than the grants already allowed.
+  assert.deepEqual(pickedClearColumns(plan, ['Job']), [], 'required')
+  assert.deepEqual(pickedClearColumns(plan, ['Amount']), [], 'locked')
+  assert.deepEqual(pickedClearColumns(plan, ['Invented']), [], 'not on the tab')
+  assert.deepEqual(pickedClearColumns(plan, ['Amount', 'Job', 'Status']), ['Status'], 'and a mix of all three')
+})
+
+test('nothing can be emptied on a table where nothing may be', () => {
+  assert.deepEqual(pickedClearColumns({ clear: [] }, ['Status']), [])
+  assert.deepEqual(pickedClearColumns(undefined, ['Status']), [])
+})
+
+test('what stays is said on its own, so the ticks can say what goes', () => {
+  assert.equal(clearKeptNote({ kept: [], locked: [] }), '', 'and nothing at all where there is nothing to say')
+  const note = clearKeptNote({ kept: ['Job'], locked: ['Amount', 'Cost'] })
+  assert.ok(note.includes('Job stays'), note)
+  assert.ok(note.includes('2 columns are not yours to edit'), note)
+})
+
+test('the button says the columns as well as the rows', () => {
+  // "Clear 12 rows" over a table where that means every field is the
+  // sentence the dialog exists to stop somebody pressing unread.
+  assert.equal(columnCount(3), '3 columns')
+  assert.equal(columnCount(1), '1 column')
+})
+
 // --- and how it is wired -------------------------------------------------
 
 test('the bar asks before it empties anything', () => {
   const bar = read('components/RowActionsBar.jsx')
   assert.ok(bar.includes("setAsking('clear')"))
   assert.ok(bar.includes('function ConfirmClear('))
-  assert.ok(bar.includes('{clearNote(clearing)}'))
-  assert.ok(bar.includes('run(onClearRows)'))
+  assert.ok(bar.includes('{clearNote(clearing)}'), 'the nothing-to-empty case still says so in one sentence')
+  assert.ok(bar.includes('run(() => onClearRows(chosen))'), 'and the ticks travel with the press')
   // The X on the right clears the SELECTION, and is a different handler
   // however alike the two are named.
   assert.ok(bar.includes('aria-label="Clear the selection"'))
@@ -978,13 +1040,19 @@ test('the bar asks before it empties anything', () => {
 test('the table works the columns out from the same model the server uses', () => {
   const table = read('components/widgets/TableWidget.jsx')
   assert.ok(table.includes('clearPlan(widget, tabHeaders || [], { editable: editableColumns, isAdmin })'))
-  assert.ok(table.includes('onClearRows(widget.tab, rowRefs(chosenRows), { widget: widget.id })'))
+  assert.ok(
+    table.includes('onClearRows(widget.tab, rowRefs(chosenRows), { widget: widget.id, columns: chosen })')
+  )
 })
 
-test('the browser says which rows, and nothing about which columns', () => {
-  // Sending the column list would make the grant a suggestion.
+test('the browser may say WHICH columns, and the server still decides which it may', () => {
+  // The list used not to be sent at all, on the grounds that sending it
+  // would make the grant a suggestion. That is true of a list the server
+  // BELIEVES, and not of one it intersects with the set it worked out for
+  // itself -- see `pickedClearColumns` and the server test below.
   const client = read('lib/sheetsApi.js')
-  assert.match(client, /op: 'clear', page: pageId, ref, rows, widget/)
+  assert.ok(client.includes("op: 'clear', page: pageId, ref, rows, widget,"))
+  assert.ok(client.includes('...(Array.isArray(columns) ? { columns } : {}),'))
 })
 
 // --- the server ----------------------------------------------------------
@@ -1001,13 +1069,27 @@ test('a clear is refused unless the stored table offers it', () => {
   assert.match(body, /if \(!widget\.editable\) throw forbid/)
 })
 
-test('a clear derives its columns from the grants, never from the request', () => {
+test('a clear derives what it MAY empty from the grants, never from the request', () => {
   const body = clearOp()
   assert.match(body, /clearPlan\(widget, sheet\.headers, \{/)
   assert.match(body, /editable: access\.editable\?\.\[ref\] \|\| \[\]/)
-  assert.match(body, /if \(clear\.length === 0\) throw forbid/)
-  // Only the rows come out of the body.
+  assert.match(body, /if \(plan\.clear\.length === 0\) throw forbid/)
   assert.match(body, /wanted\.map\(\(w\) => w\.row\)/)
+})
+
+test('...and the columns the request picked can only narrow that set', () => {
+  const body = clearOp()
+  // The picked list goes through the intersection, never straight to the
+  // sheet -- so naming a locked or required column buys nothing.
+  assert.match(body, /const clear = pickedClearColumns\(plan, columnsFrom\(body\)\)/)
+  assert.match(body, /if \(clear\.length === 0\) throw forbid/)
+
+  // Read as an ARRAY, not a comma-joined string: a header is whatever
+  // somebody typed in Google, and "Amount, incl. GST" split on commas is
+  // two names that match nothing.
+  const reader = api.slice(api.indexOf('function columnsFrom'), api.indexOf('function rowRefsFrom'))
+  assert.match(reader, /Array\.isArray\(body\?\.columns\)/)
+  assert.equal(/split/.test(reader), false)
 })
 
 test('a clear proves the rows are still the rows, exactly as a delete does', () => {

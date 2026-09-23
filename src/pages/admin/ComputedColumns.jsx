@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { AlertCircle, BookOpen, Calculator, Check, Plus, Trash2 } from 'lucide-react'
 import { compileComputed, newComputedId, previewComputed, unknownFilterNames } from '../../lib/computed'
 import { aggregateKeys, functionHelp, parseFormula } from '../../lib/formula'
-import { filterOptionsIn, filterWidgetOptions, installedFilters } from '../../lib/namedFilters'
+import { filterOptionsIn, filterWidgetOptions, installedFilters, missingColumns, namedFilterByRef } from '../../lib/namedFilters'
 import { makeRef } from '../../lib/refs'
 import { Select, TextInput, useWorkspaceCtx } from './ui.jsx'
 
@@ -327,18 +327,25 @@ export default function ComputedColumns({ tabs, tabHeaders, computed, sampleRows
 /**
  * A widget, then one of its named filters, into the formula.
  *
- * Only filters written about THIS tab are offered: one about another tab's
- * columns would be asked of rows that do not have them, and say no to all
- * of them. Nothing is drawn when there are none, rather than an empty
+ * Filters from every tab are offered, this tab's first. A filter is asked of a
+ * row by column name, so one written elsewhere works here where the columns
+ * it reads exist -- and one that reads a column this tab lacks says so in
+ * its own line, rather than turning up as a column that is FALSE all the
+ * way down. Nothing is drawn when there are none, rather than an empty
  * picker on every column.
  */
 function FilterInsert({ tab, onInsert }) {
-  const { namedFilters } = useWorkspaceCtx()
+  const { namedFilters, labelFor, tabHeaders } = useWorkspaceCtx()
   const registry = namedFilters || installedFilters()
   const [widgetId, setWidgetId] = useState('')
-  const widgets = filterWidgetOptions(registry, { tab })
+  const widgets = filterWidgetOptions(registry, { tab, anyTab: true }).map((w) =>
+    w.sameTab ? w : { ...w, label: `${w.label} — ${labelFor?.(w.tab) || w.tab || 'another tab'}` }
+  )
   if (widgets.length === 0) return null
-  const filters = widgetId ? filterOptionsIn(registry, widgetId, { tab }) : []
+  const filters = (widgetId ? filterOptionsIn(registry, widgetId, { tab, anyTab: true }) : []).map((f) => {
+    const missing = missingColumns(namedFilterByRef(f.value, registry), tabHeaders?.[tab], registry)
+    return missing.length ? { ...f, label: `${f.label} — needs ${missing.join(', ')}` } : f
+  })
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">

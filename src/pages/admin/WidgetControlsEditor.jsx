@@ -332,8 +332,17 @@ export default function WidgetControlsEditor({ widget, cols, tabHeaders, set }) 
                     conditions={control.conditions || []}
                     match={control.match || 'all'}
                     tabs={[widget.tab]}
-                    tabHeaders={tabHeaders}
+                    // `cols` is this widget's blended column list -- the
+                    // same one its other pickers already use (see WidgetsPanel).
+                    // Without this a blended widget's own button could only
+                    // test the left tab's own columns, never the ones the
+                    // blend brought in.
+                    tabHeaders={{ ...tabHeaders, [widget.tab]: cols }}
                     onChange={(conditions) => setControl({ conditions })}
+                    // Named, the button's conditions become a filter the
+                    // rest of the dashboard can pick -- see lib/namedFilters.js.
+                    name={control.conditionsName}
+                    onName={(conditionsName) => setControl({ conditionsName })}
                     compact
                   />
                 </div>

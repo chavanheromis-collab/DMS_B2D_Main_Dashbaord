@@ -1,5 +1,5 @@
 import { isBlank, shownValue, toDate, toNumber, startOfDay, endOfDay, fromDateInput } from './dataUtils.js'
-import { matchesConditions } from './filterEngine.js'
+import { filterFitsTab, matchesConditions } from './filterEngine.js'
 
 // ---------------------------------------------------------------------
 // Per-widget controls
@@ -334,5 +334,85 @@ export function initialControlValues(controls) {
         .filter(Boolean)
     } else out[control.id] = control.defaultValue
   }
+  return out
+}
+
+// ---------------------------------------------------------------------
+// A widget that reads more than one tab
+// ---------------------------------------------------------------------
+// Every widget above reads ONE tab's rows, so its own controls narrow that
+// one array and nothing else has to know controls exist. The Flow widget
+// does not fit that shape -- a flow hops between tabs, and is handed the
+// whole page's rows keyed by tab rather than a single array -- so its own
+// controls never reached it at all: the bar drew and toggled, and nothing
+// under it changed.
+//
+// This is the same narrowing, run once per tab instead of once:
+//
+//   A COLUMN CONTROL (dropdown, chips, a slider...) only ever means the
+//   widget's OWN tab -- that is the tab its editor built the column picker
+//   from -- so it narrows `primaryTab` alone, exactly as it always has.
+//
+//   A BUTTON'S conditions carry their own tab each, same as a page button's,
+//   so they are asked of every tab they name. A NAMED FILTER among them
+//   reaches further: it is asked of a row by column NAME, so it also
+//   narrows any OTHER tab that has every column it reads -- the same reach
+//   a page button gets, and for the same reason (see lib/namedFilters.js).
+//   A plain condition does not spread this way; only a named filter's
+//   columns are checked, because a column NAME matching on two different
+//   tabs by coincidence is not something a control ever asked for.
+//
+// `headersByTab` is what makes the second part possible -- without it, a
+// button's conditions narrow only the tabs they name outright.
+
+/** One button's conditions as they apply to ONE tab. */
+function conditionsForTab(conditions, tab, columns) {
+  const out = []
+  for (const c of conditions || []) {
+    if (!c) continue
+    if (!c.tab || c.tab === tab) {
+      out.push(c)
+      continue
+    }
+    if (filterFitsTab(c, columns)) out.push({ ...c, tab })
+  }
+  return out
+}
+
+/**
+ * Runs a widget's own controls over a MAP of tabs, in place of the single
+ * array `applyWidgetControls` takes.
+ *
+ *   rowsByTab      { [tab]: rows }, everything the widget can read
+ *   headersByTab    { [tab]: columns }, for a named filter's reach
+ *   primaryTab      the widget's own tab -- where a column control applies
+ *
+ * Returns a new map; tabs the controls say nothing about come back as the
+ * exact array they were given, so a flow with no controls costs nothing
+ * beyond the copy.
+ */
+export function applyWidgetControlsByTab(rowsByTab, controls, values, { dateOrder = 'DMY', primaryTab = '', headersByTab = {} } = {}) {
+  const out = { ...(rowsByTab || {}) }
+  const list = (controls || []).filter((c) => controlIsActive(c, values?.[c.id]))
+  if (list.length === 0) return out
+
+  const buttons = list.filter((c) => c.kind === 'button')
+  const rest = list.filter((c) => c.kind !== 'button')
+
+  if (rest.length && primaryTab && out[primaryTab]) {
+    out[primaryTab] = applyWidgetControls(out[primaryTab], rest, values, dateOrder)
+  }
+
+  for (const control of buttons) {
+    for (const tab of Object.keys(out)) {
+      if (!out[tab]?.length) continue
+      const conds = conditionsForTab(control.conditions, tab, headersByTab?.[tab])
+      // A button with nothing to say about this tab leaves it alone --
+      // silence, not an empty table. The same rule a page button follows.
+      if (conds.length === 0) continue
+      out[tab] = out[tab].filter((row) => matchesConditions(row, conds, control.match || 'all', dateOrder))
+    }
+  }
+
   return out
 }

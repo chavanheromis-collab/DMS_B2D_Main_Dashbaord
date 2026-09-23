@@ -152,6 +152,70 @@ export function spacesForUser(spaces, pages, accessByPage, isAdmin) {
 }
 
 /**
+ * Does opening the app at this URL land on the dashboard chooser?
+ *
+ * Asked ONCE per page load, which is what makes it "every refresh" rather
+ * than a wall across every click: the entrance plays, the tiles are behind
+ * it, and from then on the app navigates normally until the next load.
+ *
+ * Two arrivals count as coming in through the front door:
+ *
+ *   THE ROOT, however it was reached. Nothing in `/` names a dashboard, so
+ *   there is nothing to honour and a question to ask.
+ *
+ *   A RELOAD of a page. Refreshing is starting the app again -- the same
+ *   gesture as opening it -- so it asks again.
+ *
+ * Everything else is somebody being SENT somewhere and is left alone: a
+ * link to a page, a shared /s/ link to a dashboard, the admin panel, the
+ * sign-in screen. A link that dropped people on a chooser instead of what
+ * it pointed at would not be a link. `navigationType` is the browser's own
+ * word for how this document was loaded ('reload', 'navigate',
+ * 'back_forward'); anything unrecognised is treated as a fresh navigation,
+ * because guessing "reload" would break exactly those links.
+ */
+export function opensChooser(pathname, navigationType) {
+  const path = String(pathname || '/')
+  if (path === '/') return true
+  return path.startsWith('/d/') && navigationType === 'reload'
+}
+
+/**
+ * The pages of ONE dashboard that this person may open.
+ *
+ * The same two questions the sidebar asks about the dashboard you are in --
+ * is it in this space, and may you view it -- asked about a space you are
+ * not in yet. That is what lets a switch go straight to a page rather than
+ * landing on the old one, finding it is not here, and bouncing: the gap
+ * between those two is a blank canvas, and a blank canvas is the flicker.
+ */
+export function pagesInSpaceFor(pages, accessByPage, isAdmin, spaceId) {
+  return inSpace(pages, spaceId).filter((page) => canViewPage(accessByPage?.[page.id], isAdmin))
+}
+
+/**
+ * How many pages this person can open in each dashboard: { [spaceId]: n }.
+ *
+ * For the switcher, which is a list of names until it says something about
+ * what is behind them -- two dashboards called "Sales" and "Sales 2026" are
+ * told apart by "11 pages" and "2 pages" faster than by reading twice.
+ *
+ * Counted with the SAME rule that decides which dashboards are offered at
+ * all, so the number can never disagree with the list: a dashboard that
+ * shows up here with four pages is one with four pages in it to open.
+ */
+export function spacePageCounts(pages, accessByPage, isAdmin) {
+  const counts = {}
+  for (const page of pages || []) {
+    if (!page) continue
+    if (!canViewPage(accessByPage?.[page.id], isAdmin)) continue
+    const id = spaceOf(page)
+    counts[id] = (counts[id] || 0) + 1
+  }
+  return counts
+}
+
+/**
  * Which dashboard to show, given what this person asked for last time.
  *
  * A remembered choice they can no longer open -- access withdrawn, the
@@ -213,8 +277,33 @@ export function emptySpace(name = 'New dashboard', order = 0) {
     id: newSpaceId(),
     name,
     icon: '',
+    // A real image, for the tiles on the way in -- see `spaceMark`. Blank
+    // falls back to the emoji above, and then to the app's own mark, so a
+    // dashboard nobody has dressed still looks like something.
+    iconUrl: '',
     order,
   }
+}
+
+/**
+ * What to draw for a dashboard, most specific first.
+ *
+ * Three answers rather than one, because they are drawn three different
+ * ways and a caller that got a bare string would have to guess which:
+ *
+ *   image   what an admin uploaded. A home screen full of these is what
+ *           makes the chooser read as a launcher rather than as a list.
+ *   emoji   one character, typed in the panel. Costs nothing, needs no
+ *           hosting, and tells two dashboards apart perfectly well.
+ *   mark    neither -- the app's own glyph, so a dashboard nobody has
+ *           dressed is still a tile and never an empty square.
+ */
+export function spaceMark(space) {
+  const url = String(space?.iconUrl || '').trim()
+  if (url) return { kind: 'image', value: url }
+  const emoji = String(space?.icon || '').trim()
+  if (emoji) return { kind: 'emoji', value: emoji }
+  return { kind: 'mark', value: '' }
 }
 
 /**

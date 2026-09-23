@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react'
-import { Routes, Route, Navigate, useParams } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from './context/AuthContext.jsx'
 import { useSpace } from './context/SpaceContext.jsx'
 import { useEntrance, useWorkspace } from './hooks/useWorkspace'
@@ -7,12 +7,14 @@ import Login from './components/Login.jsx'
 import PendingApproval from './components/PendingApproval.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import Dashboard from './pages/Dashboard.jsx'
+import SpacesHome from './pages/SpacesHome.jsx'
 import SplashScreen, { useSplash } from './components/SplashScreen.jsx'
 import { PageErrorBoundary } from './components/ErrorBoundary.jsx'
 import Booting from './components/Booting.jsx'
 import { applyFavicon, faviconHref } from './lib/favicon'
 import { PresenceHeartbeat } from './hooks/usePresence'
 import CallCenter from './components/CallCenter.jsx'
+import { opensChooser } from './lib/spaces'
 
 /**
  * The admin panel, fetched only when somebody opens it.
@@ -27,6 +29,57 @@ import CallCenter from './components/CallCenter.jsx'
  * their first page cannot.
  */
 const Admin = lazy(() => import('./pages/Admin.jsx'))
+
+// Decided once per page load, the same way the splash tracks whether it
+// has already played. The chooser is part of ARRIVING: it belongs to the
+// load, not to every route change inside it, or picking a dashboard would
+// bounce straight back to the tiles.
+let chooserDecided = false
+
+/** How the browser says this document was loaded: 'reload', 'navigate'... */
+function navigationType() {
+  try {
+    return performance.getEntriesByType('navigation')[0]?.type || ''
+  } catch {
+    // An old browser, or one that reports nothing. Treated as a fresh
+    // navigation, which leaves links alone -- see `opensChooser`.
+    return ''
+  }
+}
+
+/**
+ * The tiles, on the way in.
+ *
+ * Opening the app -- or refreshing it -- goes to the dashboard chooser
+ * rather than to wherever the URL happened to be pointing, so the answer
+ * to "which dashboard am I working in today" is asked once, every time,
+ * while the entrance is still playing over the top of it.
+ *
+ * It only ever REDIRECTS. Whether the chooser is a screen anybody actually
+ * sees is SpacesHome's business: one dashboard opens straight into itself
+ * and the tiles never draw, which is why this needs to know nothing about
+ * grants to be right.
+ */
+function ChooserOnEntry() {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    if (chooserDecided) return
+    chooserDecided = true
+    // Where they were is carried along. Somebody with one dashboard never
+    // sees the chooser, so being quietly moved to its first page on every
+    // refresh would be losing their place for a screen they never saw --
+    // SpacesHome puts them back. With a choice to make, the tiles win.
+    if (opensChooser(pathname, navigationType())) {
+      navigate('/dashboards', { replace: true, state: { from: pathname } })
+    }
+    // Once, on the load. Deliberately not re-run when the path changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return null
+}
 
 /**
  * Keeps v2 bookmarks working. `/dashboard/PREMIA` was a real URL people had
@@ -55,8 +108,10 @@ function SpaceLink() {
     if (space) chooseSpace(space)
   }, [space, chooseSpace])
 
-  // `/` lands on the first page of whichever dashboard is now open.
-  return <Navigate to="/" replace />
+  // `/` lands on the first page of whichever dashboard is now open. The
+  // state says an explicit dashboard was asked for, so the chooser at the
+  // root stands aside: somebody sent somewhere has already chosen.
+  return <Navigate to="/" replace state={{ space }} />
 }
 
 function LegacyPageRedirect() {
@@ -72,7 +127,24 @@ function LegacyPageRedirect() {
 
 export default function App() {
   const { authLoading } = useAuth()
-  const splash = useSplash()
+  // Whether this load is on its way to the dashboard chooser -- either it
+  // is there now, or the gate below is about to send it. Both are held
+  // the same way: the entrance belongs to a dashboard, and until one has
+  // been chosen there is no entrance to play. Read straight rather than
+  // waited for, because "already showing" is a decision that has to be
+  // right on the FIRST render: a frame of the last dashboard's entrance
+  // before the chooser is exactly what this exists to stop.
+  //
+  // A /s/ share link is held for the same reason from the other side: it
+  // names a dashboard the browser is not in yet, so playing the entrance
+  // before SpaceLink has switched would play the last one's and then
+  // change rooms.
+  const { pathname } = useLocation()
+  const choosing =
+    pathname.startsWith('/dashboards') ||
+    pathname.startsWith('/s/') ||
+    (!chooserDecided && opensChooser(pathname, navigationType()))
+  const splash = useSplash(choosing)
   // The entrance of the dashboard this browser was last in. Each has its
   // own brand, and coming back to a different one's would read as landing
   // in the wrong account.
@@ -112,6 +184,7 @@ export default function App() {
            control bar, the header. A failure there is the one that produced
            the white screen, and this at least leaves something on it. */
         <PageErrorBoundary>
+          <ChooserOnEntry />
           <AppRoutes />
         </PageErrorBoundary>
       )}
@@ -152,6 +225,18 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <Dashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* The home screen: the dashboards this person may open, as tiles.
+          Reached from the root when there is more than one, and from the
+          switcher whenever somebody wants to see them all. */}
+      <Route
+        path="/dashboards"
+        element={
+          <ProtectedRoute>
+            <SpacesHome />
           </ProtectedRoute>
         }
       />

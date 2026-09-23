@@ -585,7 +585,16 @@ export default function WidgetsPanel({
                     conditions={widget.rowConditions || []}
                     match={widget.rowMatch === 'any' ? 'any' : 'all'}
                     tabs={[widget.tab]}
-                    tabHeaders={tabHeaders}
+                    // A blended row is a row of THIS tab carrying extra
+                    // columns, not a row of two tabs at once -- so the
+                    // condition still names widget.tab, and what changes is
+                    // only which columns are offered under it. `cols` is the
+                    // same blended list every other editor on this widget
+                    // already picks from (see its own comment above); a
+                    // condition set is one more thing that reads a blend's
+                    // columns, so it gets the same list rather than only the
+                    // ones the left tab happens to have on its own.
+                    tabHeaders={{ ...tabHeaders, [widget.tab]: cols }}
                     onChange={(rowConditions) => set({ rowConditions })}
                     name={widget.rowConditionsName}
                     onName={(rowConditionsName) => set({ rowConditionsName })}
@@ -595,6 +604,13 @@ export default function WidgetsPanel({
                     A <strong>rule</strong>, not a filter: it is part of what this widget is, it applies before its
                     own controls, and nobody looking at the page can switch it off. Page filters and drill-downs
                     narrow what is left. Blank means every row, so this costs nothing until it is used.
+                    {widgetIsBlended(widget) && (
+                      <>
+                        {' '}
+                        Each condition can use either tab's columns — the left tab's own, or the ones brought in by
+                        the blend below.
+                      </>
+                    )}
                   </p>
                   {(widget.rowConditions || []).length === 0 && (
                     <button

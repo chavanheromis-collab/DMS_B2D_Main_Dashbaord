@@ -173,13 +173,23 @@ export async function deleteRows(idToken, pageId, ref, rows, { widget = '' } = {
 /**
  * Empties rows without removing them.
  *
- * Which columns get emptied is NOT sent. The server works it out from
- * this person's column grants and the admin's required-field list, both
- * read out of stored config -- the browser only says which rows, and
- * which table it is looking at so the server can find the switch.
+ * `columns` is which of them to empty -- the ticks on the dialog. It is a
+ * NARROWING and nothing else: the server still works out what this person
+ * may empty from their column grants and the admin's required-field list,
+ * both read out of stored config, and then keeps only the names that are
+ * on both lists. Sending a column somebody may not write does not empty
+ * it; leaving the list out empties everything they may, which is what a
+ * clear did before the picker existed.
  */
-export async function clearRows(idToken, pageId, ref, rows, { widget = '' } = {}) {
-  return rowOp(idToken, { op: 'clear', page: pageId, ref, rows, widget })
+export async function clearRows(idToken, pageId, ref, rows, { widget = '', columns = null } = {}) {
+  return rowOp(idToken, {
+    op: 'clear',
+    page: pageId,
+    ref,
+    rows,
+    widget,
+    ...(Array.isArray(columns) ? { columns } : {}),
+  })
 }
 
 /**

@@ -319,6 +319,151 @@ aside.fixed.right-0 {
   -webkit-mask-image: radial-gradient(ellipse at center, #000 10%, transparent 72%);
 }
 
+/* ---------------------------------------------------------------------
+   The way in to the dashboards
+   ---------------------------------------------------------------------
+   The entrance belongs to ONE dashboard -- its brand, its theme, its
+   announcements -- so it cannot play before somebody has said which one
+   they are opening. What comes first is this: the account's own threshold,
+   held for a beat and then lifted to show the tiles.
+
+   Its whole job is to feel like the front of something expensive, and
+   everything here is in service of that one impression:
+
+     IT IS DARK, AND WARM. Champagne on near-black rather than the
+     entrance's indigo, so the two moments are plainly different rooms
+     rather than the same one twice.
+
+     NOTHING SNAPS. Every duration here is long by this app's standards and
+     every curve is the same slow settle. Luxury reads as unhurried; the
+     tell of a cheap animation is that it arrives quickly and stops dead.
+
+     THE LIGHT MOVES, THE LAYOUT DOES NOT. A sheen crossing the wordmark
+     and two fields drifting behind it -- both composited, neither
+     re-laying anything out, so this costs a phone nothing. */
+
+@keyframes vaultOrb {
+  0%   { transform: translate3d(0, 0, 0) scale(1); opacity: 0.55; }
+  50%  { transform: translate3d(-4%, 6%, 0) scale(1.22); opacity: 0.85; }
+  100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.55; }
+}
+.vault-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(110px);
+  will-change: transform;
+}
+.vault-orb-a {
+  top: -26%;
+  left: -14%;
+  width: 66vw;
+  height: 66vw;
+  /* var() with the champagne value as the fallback: a threshold drawn
+     before its settings have loaded, or by a build that never heard of
+     accents, still looks like the front door rather than like nothing. */
+  background: radial-gradient(circle, var(--home-orb-a, rgba(212, 175, 110, 0.42)) 0%, transparent 66%);
+  animation: vaultOrb 14s ease-in-out infinite;
+}
+.vault-orb-b {
+  right: -20%;
+  bottom: -30%;
+  width: 60vw;
+  height: 60vw;
+  background: radial-gradient(circle, var(--home-orb-b, rgba(120, 113, 180, 0.34)) 0%, transparent 68%);
+  animation: vaultOrb 18s ease-in-out infinite reverse;
+}
+
+/* A hairline that draws itself outward from the middle. The one gesture
+   that says "this was opened" rather than "this appeared". */
+@keyframes vaultRule {
+  from { transform: scaleX(0); opacity: 0; }
+  to   { transform: scaleX(1); opacity: 1; }
+}
+.vault-rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--home-rule, rgba(212, 175, 110, 0.85)), transparent);
+  transform-origin: center;
+  animation: vaultRule 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* The wordmark arrives with its letters too far apart and settles in.
+   Tracking that closes is the oldest luxury-type move there is, and it
+   works because it reads as the name composing itself rather than sliding
+   on from somewhere. */
+@keyframes vaultWord {
+  from { opacity: 0; letter-spacing: 0.42em; transform: translateY(6px); }
+  to   { opacity: 1; letter-spacing: 0.18em; transform: translateY(0); }
+}
+.vault-word {
+  animation: vaultWord 1500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  letter-spacing: 0.18em;
+}
+
+/* One slow pass of light across the name. `background-clip: text` rather
+   than an overlay, so the sheen is IN the letters and not a bar sliding
+   over them. */
+@keyframes vaultSheen {
+  from { background-position: -140% 0; }
+  to   { background-position: 240% 0; }
+}
+.vault-sheen {
+  background-image: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(255, 255, 255, 0.86) 38%,
+    var(--home-sheen, rgba(255, 236, 190, 1)) 50%,
+    rgba(255, 255, 255, 0.86) 62%,
+    rgba(255, 255, 255, 0.86) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: vaultSheen 2600ms cubic-bezier(0.33, 0, 0.25, 1) 420ms both;
+}
+
+@keyframes vaultFade {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.vault-fade { animation: vaultFade 1000ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Lifting the threshold. It goes UP and fades, so the tiles underneath
+   read as having been there all along rather than as the next slide. */
+@keyframes vaultLift {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(-2.5%) scale(1.04); }
+}
+.vault-lift { animation: vaultLift 760ms cubic-bezier(0.7, 0, 0.84, 0) forwards; }
+
+/* Each tile arrives a beat after the one before it. Staggered in the
+   markup by delay, because six tiles is not enough to be worth a library
+   and the delay is the whole effect. */
+@keyframes tileRise {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.tile-rise { animation: tileRise 760ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* Somebody who asked for less movement gets the room and none of the
+   theatre: the ground and the gold stay, nothing drifts or sweeps. */
+@media (prefers-reduced-motion: reduce) {
+  .vault-orb,
+  .vault-rule,
+  .vault-word,
+  .vault-sheen,
+  .vault-fade,
+  .vault-lift,
+  .tile-rise {
+    animation: none;
+  }
+  .vault-sheen {
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: #fff;
+  }
+}
+
 /* The bell rings when something arrives.
 
    A rotation, not a translation: a bell that slides across the screen is a
@@ -617,7 +762,14 @@ aside.fixed.right-0 {
  * utility class cannot quietly undo the offsets below. */
 .widget-sized > .card > :is(.widget-title, *:has(.widget-title)) {
   position: sticky;
-  top: 0;
+  /* Stuck where the negative margin below already puts it: at the card's
+     top edge. A sticky offset is measured inside the card's PADDING, so a
+     zero offset pushed the strip back down by one padding -- a visual shift
+     the layout does not know about -- and the strip sat over the first
+     8px of whatever the widget drew under it: the top row of a progress
+     list, half its label gone. This offset is the same padding, taken
+     back, so the strip stays exactly where it was laid out. */
+  top: calc(var(--card-padding, 1rem) * -1);
   z-index: 3;
   /* The card's own surface, or content would read through it. The solid
      layer only -- the sheen is a gradient anchored to the card, and

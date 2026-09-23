@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MAIN_LOGO, entranceDuration, liveEntranceItems, logoBox, resolveBrand } from '../lib/branding'
 import { backdropClass, backdropOf, themeOf, themeVars } from '../lib/entranceThemes'
 import { ENTRANCE_WAIT_MS, entranceIsKnown, entranceIsSettled } from '../lib/entranceMemory'
@@ -43,14 +43,33 @@ function prefersReducedMotion() {
  * Escapable three ways (click, any key, and a timer) because the one thing
  * worse than no intro is one a user can't get past.
  */
-export function useSplash() {
+export function useSplash(hold = false) {
   const [show, setShow] = useState(() => {
     // Reduced motion skips it entirely: this animation is large, moving and
     // purely decorative, so the honest response to "I don't want motion" is
     // not to play it at all rather than to play it faster.
     if (prefersReducedMotion()) return false
-    return !dismissedThisLoad
+    return !dismissedThisLoad && !hold
   })
+
+  /**
+   * Held back while no dashboard has been chosen.
+   *
+   * An entrance belongs to ONE dashboard -- its brand, its theme, its
+   * announcements -- so playing it before the choice means playing
+   * whichever one this browser happened to be in last, and then changing
+   * rooms under somebody who has just picked a different one. So on a load
+   * that is going to ask, this waits, and plays the moment the answer is
+   * in, wearing the livery of whatever was picked.
+   *
+   * A layout effect rather than an ordinary one: it runs before the browser
+   * paints, so the dashboard underneath is never on screen for a frame
+   * before the entrance covers it.
+   */
+  useLayoutEffect(() => {
+    if (hold || dismissedThisLoad || prefersReducedMotion()) return
+    setShow(true)
+  }, [hold])
 
   const dismiss = useCallback(() => {
     dismissedThisLoad = true

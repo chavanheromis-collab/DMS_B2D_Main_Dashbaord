@@ -13,6 +13,7 @@ import { isMetaColumn } from './rowMeta.js'
 import { FORMULA_OPERATOR, formulaHolds, isFormulaCondition } from './conditionFormula.js'
 import {
   FILTER_OPERATOR,
+  filterColumns,
   isFilterCondition,
   namedFilterByRef,
   registerFilterTester,
@@ -89,6 +90,22 @@ export function filterTargets(filter, tabColumns) {
 }
 
 /**
+ * Does this tab hold every column a named filter reads?
+ *
+ * A named-filter condition carries a sentinel where a column would be, so
+ * the "does this tab have a column of that name" test every other condition
+ * is reached by cannot see it -- which left a button using one able to
+ * narrow only the tab it was written on, however it was set to reach. The
+ * filter's own columns are what stand in for it: where all of them exist,
+ * asking the filter of that tab's rows means something.
+ */
+export function filterFitsTab(cond, columns) {
+  if (!isFilterCondition(cond) || !Array.isArray(columns)) return false
+  const needed = filterColumns(namedFilterByRef(cond.value))
+  return needed.length > 0 && needed.every((column) => columns.includes(column))
+}
+
+/**
  * Every (tab, column) a BUTTON's conditions reach.
  *
  * A condition names its own tab, which is how one button has always been
@@ -131,7 +148,7 @@ export function buttonTargets(button, tabColumns) {
     if (spreads && tabColumns) {
       for (const [tab, columns] of Object.entries(tabColumns)) {
         if (bound.has(tab)) continue
-        if ((columns || []).includes(c.column)) add(tab, c.column)
+        if ((columns || []).includes(c.column) || filterFitsTab(c, columns)) add(tab, c.column)
       }
     }
   }
@@ -165,7 +182,7 @@ export function buttonConditionsFor(button, tab, tabColumns) {
       out.push({ ...c, tab, column: link.column })
       continue
     }
-    if (spreads && columns && columns.includes(c.column)) out.push({ ...c, tab })
+    if (spreads && columns && (columns.includes(c.column) || filterFitsTab(c, columns))) out.push({ ...c, tab })
   }
   return out
 }
@@ -493,7 +510,16 @@ export function matchesConditions(row, conditions, match = 'all', dateOrder = 'D
   // arrived some other way -- hand-edited, imported, or older -- which
   // would otherwise be dropped here and leave an EMPTY list, and an empty
   // list matches every row.
-  const conds = (conditions || []).filter((c) => c && (c.column || isFormulaCondition(c) || isFilterCondition(c)))
+  //
+  // A condition the admin has switched off (`disabled`, set by the toggle
+  // on each row in ConditionBuilder) is dropped the same way a stripped-out
+  // one would be: it takes no part in the AND/OR, so a set with everything
+  // switched off matches every row, same as an empty set does. It is not
+  // deleted -- it is still sitting on the widget with everything it was
+  // configured with, ready to be switched back on.
+  const conds = (conditions || []).filter(
+    (c) => c && !c.disabled && (c.column || isFormulaCondition(c) || isFilterCondition(c))
+  )
   if (conds.length === 0) return true
   return match === 'all'
     ? conds.every((c) => testCondition(row, c, dateOrder))

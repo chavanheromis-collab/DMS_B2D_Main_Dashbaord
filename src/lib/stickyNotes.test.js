@@ -8,9 +8,13 @@ import {
   keepWritten,
   moveNote,
   newNote,
+  NOTE_H,
+  NOTE_MIN_H,
+  NOTE_MIN_W,
   NOTE_W,
   readNotes,
   removeNote,
+  resizeNote,
   STICKY_COLOURS,
   STICKY_INK,
   tiltOf,
@@ -90,6 +94,7 @@ test('a new note is blank, placed, and one of the colours', () => {
   assert.deepEqual([n.x, n.y], [40, 80])
   assert.equal(n.colour, 'green')
   assert.match(n.id, /^note_/)
+  assert.deepEqual([n.w, n.h], [NOTE_W, NOTE_H], 'the size before anybody stretches it')
 })
 
 test('two notes made at once are two notes', () => {
@@ -108,8 +113,15 @@ test('a note made with nonsense still lands somewhere real', () => {
 
 test('a note missing a field is repaired, not thrown away', () => {
   // Somebody's reminder is not something to discard over a missing number.
+  // A note from before resizing existed has no `w`/`h` either, and is
+  // repaired to the one size everybody's notes used to be.
   const out = readNotes([{ id: 'a' }])
-  assert.deepEqual(out, [{ id: 'a', text: '', x: 0, y: 0, colour: STICKY_COLOURS[0].value }])
+  assert.deepEqual(out, [{ id: 'a', text: '', x: 0, y: 0, w: NOTE_W, h: NOTE_H, colour: STICKY_COLOURS[0].value }])
+})
+
+test('a note smaller than the floor is not left too small to grab', () => {
+  const out = readNotes([{ id: 'a', w: 10, h: 5 }])
+  assert.deepEqual([out[0].w, out[0].h], [NOTE_MIN_W, NOTE_MIN_H])
 })
 
 test('and one with no id at all is not a note', () => {
@@ -166,6 +178,40 @@ test('a page narrower than a note still leaves it on the page', () => {
 })
 
 // ---------------------------------------------------------------------
+// Stretching one by its corner
+// ---------------------------------------------------------------------
+
+test('a note grows and shrinks by however far the corner moved', () => {
+  const sized = { ...note, w: NOTE_W, h: NOTE_H }
+  const out = resizeNote(sized, 40, 20)
+  assert.deepEqual([out.w, out.h], [NOTE_W + 40, NOTE_H + 20])
+  assert.deepEqual([resizeNote(sized, -20, -10).w, resizeNote(sized, -20, -10).h], [NOTE_W - 20, NOTE_H - 10])
+})
+
+test('it cannot be shrunk past having room for its own header', () => {
+  const sized = { ...note, w: NOTE_W, h: NOTE_H }
+  assert.equal(resizeNote(sized, -900, 0).w, NOTE_MIN_W)
+  assert.equal(resizeNote(sized, 0, -900).h, NOTE_MIN_H)
+})
+
+test('it cannot be stretched past the right edge of the canvas', () => {
+  const sized = { ...note, x: 100, w: NOTE_W, h: NOTE_H }
+  assert.equal(resizeNote(sized, 9999, 0, 400).w, 300)
+})
+
+test('an unmeasured canvas puts no ceiling on how wide a note can grow', () => {
+  const sized = { ...note, w: NOTE_W, h: NOTE_H }
+  assert.equal(resizeNote(sized, 9999, 0, 0).w, NOTE_W + 9999)
+})
+
+test('there is no floor a note starts below, only one it cannot be dragged under', () => {
+  // A note with neither field yet -- read straight from `newNote`'s own
+  // defaults, the same fallback `readNotes` repairs an old one to.
+  const out = resizeNote({ ...note }, 0, 0)
+  assert.deepEqual([out.w, out.h], [NOTE_W, NOTE_H])
+})
+
+// ---------------------------------------------------------------------
 // Changing and taking down
 // ---------------------------------------------------------------------
 
@@ -182,9 +228,9 @@ test('changing a note that is not there changes nothing', () => {
   assert.deepEqual(updateNote(notes, 'gone', { text: 'no' }), notes)
 })
 
-test('a note taken down is gone, with no ceremony', () => {
-  // Being asked "are you sure?" about a scrap of paper is worse than losing
-  // one.
+test('taking a note down is a plain removal -- the asking happens before this runs', () => {
+  // See StickyNotes.jsx: the confirmation is the component's business, so
+  // this stays a function a test (or anything else) can call directly.
   assert.deepEqual(removeNote(notes, 'a').map((n) => n.id), ['b'])
   assert.deepEqual(removeNote(notes, 'gone'), notes)
   assert.deepEqual(removeNote(undefined, 'a'), [])
@@ -244,9 +290,40 @@ test('the drag is finished on the window, not on the note', () => {
   assert.ok(notes.includes("window.removeEventListener('pointerup', up)"))
 })
 
-test('cancel takes the note down there and then', () => {
+test('a note is stretched by its corner, the way a text box is', () => {
   const notes = read('src/components/StickyNotes.jsx')
-  assert.ok(notes.includes('onNotes(removeNote(notes, note.id))'))
+  assert.ok(notes.includes('onPointerDown={(event) => startResize(event, note)}'), 'the corner starts the resize')
+  assert.ok(notes.includes('cursor-nwse-resize'))
+  // The SAME window handlers finish both gestures -- one pair of listeners,
+  // not two, so a resize started and a drag started elsewhere can never
+  // race each other's cleanup.
+  const upAt = notes.indexOf('const up = () => {')
+  const nextFn = notes.indexOf('\n  }\n\n  const startDrag')
+  const upBody = notes.slice(upAt, nextFn === -1 ? upAt + 800 : nextFn)
+  assert.ok(upBody.includes('resizeRef.current'))
+  assert.ok(upBody.includes('updateNote(latest.current.notes, r.note.id, { w: sized.w, h: sized.h })'))
+})
+
+test('what is dragged is what gets kept -- the live preview and the commit share one function', () => {
+  const notes = read('src/components/StickyNotes.jsx')
+  assert.ok(notes.includes('resizeNote(note, resize.dx, resize.dy, canvasWidth)'), 'the live preview')
+  assert.ok(notes.includes('resizeNote(r.note, r.dx, r.dy, latest.current.canvasWidth)'), 'the commit')
+})
+
+test('a note being resized does not also lean', () => {
+  // Growing AND leaning at once would read as the note sliding rather than
+  // stretching.
+  const notes = read('src/components/StickyNotes.jsx')
+  assert.ok(notes.includes("sizing ? 'rotate(0deg)'"))
+})
+
+test('taking a note down asks first, and only removes it on yes', () => {
+  const notes = read('src/components/StickyNotes.jsx')
+  const at = notes.indexOf("window.confirm('Delete this sticky note?")
+  assert.ok(at !== -1, 'the question is asked')
+  // The removal has to be INSIDE the confirm's own if -- not merely
+  // present somewhere in the file -- or the question would be decorative.
+  assert.ok(notes.slice(at, at + 200).includes('onNotes(removeNote(notes, note.id))'))
 })
 
 test('and a note nobody wrote on is dropped on the way out', () => {

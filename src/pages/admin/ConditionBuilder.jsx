@@ -7,9 +7,10 @@ import {
   filterWidgetOptions,
   installedFilters,
   isFilterCondition,
+  missingColumns,
   namedFilterByRef,
 } from '../../lib/namedFilters'
-import { Select, TextInput, optValue, toTabOptions, useWorkspaceCtx } from './ui.jsx'
+import { Select, TextInput, Toggle, optValue, toTabOptions, useWorkspaceCtx } from './ui.jsx'
 import FormulaInput from './FormulaInput.jsx'
 import { useId } from 'react'
 
@@ -68,7 +69,7 @@ export function OperatorValue({
       {meta.filterRef ? (
         /* Another widget's named conditions: picked, never typed. See
            lib/namedFilters.js. */
-        <NamedFilterPicker value={value} onChange={(v) => onChange({ value: v })} tab={tab} />
+        <NamedFilterPicker value={value} onChange={(v) => onChange({ value: v })} tab={tab} columns={columns} />
       ) : meta.formula ? (
         /* A formula is a sentence, not a value -- it gets the full width of
            the row and an editor that helps write it. See FormulaInput. */
@@ -151,61 +152,85 @@ export default function ConditionBuilder({ conditions, match = 'all', tabs, tabH
         {conditions.map((cond, ci) => {
           const formula = isFormulaCondition(cond)
           const named = isFilterCondition(cond)
+          // Off, without being gone. An unticked condition keeps everything
+          // it was configured with -- the tab, the column, the value -- and
+          // is simply left out of the AND/OR while the box is unticked (see
+          // `matchesConditions`). `disabled` is absent on every condition
+          // built before this existed, which is what keeps every saved
+          // page's conditions exactly as active as they always were: this
+          // is a way to pause one without losing it, not a new default.
+          const off = cond.disabled === true
           return (
             <div key={ci} className="flex flex-wrap items-center gap-1.5">
-              <span className="w-9 shrink-0 text-[10px] font-semibold uppercase text-slate-400">
+              <Toggle
+                checked={!off}
+                onChange={(on) => setCondition(ci, { disabled: on ? undefined : true })}
+                ariaLabel={off ? `Turn condition ${ci + 1} back on` : `Turn condition ${ci + 1} off, without removing it`}
+              />
+              <span
+                className={`w-9 shrink-0 text-[10px] font-semibold uppercase ${
+                  off ? 'text-slate-300 line-through' : 'text-slate-400'
+                }`}
+              >
                 {ci === 0 ? 'where' : match === 'all' ? 'and' : 'or'}
               </span>
-              <Select
-                value={cond.tab}
-                onChange={(v) => setCondition(ci, { tab: v, ...(formula || named ? {} : { column: '' }) })}
-                options={options}
-                className={compact ? 'w-28' : 'w-36'}
-              />
-              {/* A formula names its columns inside itself, so the column
-                  picker gives way to a marker saying what this row is. */}
-              {named ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700"
-                  title="This condition is another widget’s named filter"
-                >
-                  <Bookmark size={11} /> named filter
-                </span>
-              ) : formula ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-700"
-                  title="This condition is a formula over the whole row"
-                >
-                  <Sigma size={11} /> formula
-                </span>
-              ) : (
+              <div className={`flex flex-wrap items-center gap-1.5 ${off ? 'opacity-40' : ''}`}>
                 <Select
-                  value={cond.column}
-                  onChange={(v) => setCondition(ci, { column: v })}
-                  options={columnsOf(cond.tab)}
-                  placeholder="— column —"
-                  className={compact ? 'w-44' : 'w-52'}
+                  value={cond.tab}
+                  onChange={(v) => setCondition(ci, { tab: v, ...(formula || named ? {} : { column: '' }) })}
+                  options={options}
+                  className={compact ? 'w-28' : 'w-36'}
                 />
+                {/* A formula names its columns inside itself, so the column
+                    picker gives way to a marker saying what this row is. */}
+                {named ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700"
+                    title="This condition is another widget’s named filter"
+                  >
+                    <Bookmark size={11} /> named filter
+                  </span>
+                ) : formula ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-700"
+                    title="This condition is a formula over the whole row"
+                  >
+                    <Sigma size={11} /> formula
+                  </span>
+                ) : (
+                  <Select
+                    value={cond.column}
+                    onChange={(v) => setCondition(ci, { column: v })}
+                    options={columnsOf(cond.tab)}
+                    placeholder="— column —"
+                    className={compact ? 'w-44' : 'w-52'}
+                  />
+                )}
+                <OperatorValue
+                  operator={cond.operator}
+                  value={cond.value}
+                  value2={cond.value2}
+                  // Choosing "formula" gives the condition the column the
+                  // tidy-up filters keep it by; leaving it takes that away.
+                  // See conditionPatch.
+                  onChange={(patch) => setCondition(ci, conditionPatch(cond, patch))}
+                  className={compact ? 'w-40' : 'w-48'}
+                  // Everything that is in that column, as of the last sync. A
+                  // formula row ignores it -- the formula editor takes the
+                  // tab's columns instead, below.
+                  choices={valuesFor?.(cond.tab, cond.column)}
+                  columns={columnsOf(cond.tab)}
+                  // Every column's own values, so a formula built with clicks
+                  // picks "WALK-IN" rather than spelling it.
+                  valuesOf={(column) => valuesFor?.(cond.tab, column)}
+                  tab={cond.tab}
+                />
+              </div>
+              {off && (
+                <span className="text-[10px] italic text-slate-400" title="Skipped -- the rest of the set still runs">
+                  off
+                </span>
               )}
-              <OperatorValue
-                operator={cond.operator}
-                value={cond.value}
-                value2={cond.value2}
-                // Choosing "formula" gives the condition the column the
-                // tidy-up filters keep it by; leaving it takes that away.
-                // See conditionPatch.
-                onChange={(patch) => setCondition(ci, conditionPatch(cond, patch))}
-                className={compact ? 'w-40' : 'w-48'}
-                // Everything that is in that column, as of the last sync. A
-                // formula row ignores it -- the formula editor takes the
-                // tab's columns instead, below.
-                choices={valuesFor?.(cond.tab, cond.column)}
-                columns={columnsOf(cond.tab)}
-                // Every column's own values, so a formula built with clicks
-                // picks "WALK-IN" rather than spelling it.
-                valuesOf={(column) => valuesFor?.(cond.tab, column)}
-                tab={cond.tab}
-              />
               <button
                 onClick={() => removeCondition(ci)}
                 className="text-slate-300 hover:text-rose-500"
@@ -239,20 +264,31 @@ export default function ConditionBuilder({ conditions, match = 'all', tabs, tabH
  * pending filter". Choosing the widget chooses its first filter straight
  * away, so a half-made pick never leaves the condition empty -- and an
  * empty named-filter condition would match nothing.
+ *
+ * EVERY tab's filters are offered, this tab's first. A filter is asked of a
+ * row by column NAME, so one written on MASTER works on Quotations wherever
+ * the columns it reads are there too -- and `columns` is what lets this say
+ * whether they are, instead of leaving it to be found out as a widget that
+ * quietly shows nothing.
  */
-export function NamedFilterPicker({ value, onChange, tab = '' }) {
-  const { namedFilters } = useWorkspaceCtx()
+export function NamedFilterPicker({ value, onChange, tab = '', columns = null }) {
+  const { namedFilters, labelFor } = useWorkspaceCtx()
   const registry = namedFilters || installedFilters()
   const chosen = namedFilterByRef(value, registry)
-  const widgets = filterWidgetOptions(registry, { tab })
+  const widgets = filterWidgetOptions(registry, { tab, anyTab: true }).map((w) =>
+    w.sameTab ? w : { ...w, label: `${w.label} — ${labelFor?.(w.tab) || w.tab || 'another tab'}` }
+  )
   const widgetId = chosen?.widgetId || ''
-  const filters = widgetId ? filterOptionsIn(registry, widgetId, { tab }) : []
+  const filters = widgetId ? filterOptionsIn(registry, widgetId, { tab, anyTab: true }) : []
+
+  const missing = chosen ? missingColumns(chosen, columns, registry) : []
+  const elsewhere = chosen && tab && chosen.tab !== tab
 
   return (
     <>
       <Select
         value={widgetId}
-        onChange={(id) => onChange(filterOptionsIn(registry, id, { tab })[0]?.value || '')}
+        onChange={(id) => onChange(filterOptionsIn(registry, id, { tab, anyTab: true })[0]?.value || '')}
         options={widgets}
         placeholder={widgets.length ? '— widget —' : '— no named filters yet —'}
         disabled={widgets.length === 0}
@@ -268,6 +304,17 @@ export function NamedFilterPicker({ value, onChange, tab = '' }) {
       />
       {value && !chosen && (
         <span className="text-[10px] text-rose-600">That filter no longer exists, so this matches nothing.</span>
+      )}
+      {missing.length > 0 && (
+        <span className="basis-full text-[10px] text-rose-600">
+          This filter reads {missing.map((c) => `“${c}”`).join(', ')}, which this tab does not have — so it matches
+          nothing here. Pick a filter written on this tab, or one that only reads columns it has.
+        </span>
+      )}
+      {elsewhere && missing.length === 0 && (
+        <span className="basis-full text-[10px] text-slate-400">
+          Written on another tab — it works here because this tab has the same columns.
+        </span>
       )}
       {widgets.length === 0 && (
         <span className="text-[10px] text-slate-400">

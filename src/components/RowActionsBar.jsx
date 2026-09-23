@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +14,9 @@ import {
 
 import {
   MAX_ROWS_PER_OP,
+  clearKeptNote,
   clearNote,
+  columnCount,
   confirmLabel,
   limitNote,
   resolvePairs,
@@ -216,7 +218,7 @@ export default function RowActionsBar({
           busy={busy}
           error={error}
           onCancel={() => setAsking(null)}
-          onConfirm={() => run(onClearRows)}
+          onConfirm={(chosen) => run(() => onClearRows(chosen))}
         />
       )}
 
@@ -366,6 +368,30 @@ function ConfirmDelete({ rows, columns, busy, error, onCancel, onConfirm }) {
  */
 function ConfirmClear({ rows, columns, clearing, busy, error, onCancel, onConfirm }) {
   const nothing = clearing.clear.length === 0
+
+  // Which of them to empty. Opens with everything the person may empty
+  // ticked -- the answer a clear has always given -- so the common case is
+  // still one press, and the uncommon one ("just the two follow-up
+  // fields") is now sayable at all. Keyed on the plan so a dialog opened
+  // over a different table, or after a grant changed, does not carry the
+  // last table's ticks across.
+  const [picked, setPicked] = useState(() => clearing.clear)
+  const planKey = clearing.clear.join('\u0000')
+  const openedFor = useRef(planKey)
+  useEffect(() => {
+    if (openedFor.current !== planKey) {
+      openedFor.current = planKey
+      setPicked(clearing.clear)
+    }
+  }, [planKey, clearing.clear])
+
+  const chosen = clearing.clear.filter((column) => picked.includes(column))
+  const none = chosen.length === 0
+  const toggle = (column) =>
+    setPicked((current) =>
+      current.includes(column) ? current.filter((c) => c !== column) : [...current, column]
+    )
+
   return (
     <Dialog
       title={`Clear ${rowCount(rows.length)}?`}
@@ -377,12 +403,15 @@ function ConfirmClear({ rows, columns, clearing, busy, error, onCancel, onConfir
             Cancel
           </button>
           <button
-            onClick={onConfirm}
-            disabled={busy || nothing}
+            onClick={() => onConfirm(chosen)}
+            disabled={busy || nothing || none}
             className="flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
           >
             {busy && <Loader2 size={12} className="animate-spin" />}
-            {confirmLabel('clear', rows.length)}
+            {/* The COLUMNS as well as the rows. "Clear 12 rows" over a
+                table where that means every field is the sentence this
+                whole dialog exists to stop somebody pressing unread. */}
+            {none ? 'Pick a column' : `Empty ${columnCount(chosen.length)} in ${rowCount(rows.length)}`}
           </button>
         </>
       }
@@ -392,13 +421,45 @@ function ConfirmClear({ rows, columns, clearing, busy, error, onCancel, onConfir
         Only the values go, and there is no undo.
       </p>
 
-      {/* The columns, by name. The count alone would let somebody read
-          "Empties 3 columns" as "empties the row". */}
-      <div className="mb-2 rounded-lg border border-amber-100 bg-amber-50/70 px-2 py-1.5">
-        <p className={`text-[10px] leading-snug ${nothing ? 'text-rose-600' : 'text-amber-800'}`}>
-          {clearNote(clearing)}
-        </p>
-      </div>
+      {/* The columns, by name and each one a tick. The count alone would
+          let somebody read "Empties 3 columns" as "empties the row" -- and
+          the ticks are what make it their decision rather than the grant's. */}
+      {nothing ? (
+        <div className="mb-2 rounded-lg border border-amber-100 bg-amber-50/70 px-2 py-1.5">
+          <p className="text-[10px] leading-snug text-rose-600">{clearNote(clearing)}</p>
+        </div>
+      ) : (
+        <div className="mb-2 rounded-lg border border-amber-100 bg-amber-50/70 px-2 py-1.5">
+          <div className="mb-1 flex items-center gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">Empty which columns</p>
+            <button
+              onClick={() => setPicked(none ? clearing.clear : [])}
+              className="ml-auto rounded px-1.5 py-0.5 text-[10px] text-amber-800 underline hover:bg-amber-100"
+            >
+              {none ? 'Select all' : 'Select none'}
+            </button>
+          </div>
+          <div className="max-h-40 overflow-y-auto pr-0.5">
+            {clearing.clear.map((column) => (
+              <label
+                key={column}
+                className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[11px] text-slate-700 hover:bg-amber-100/60"
+              >
+                <input type="checkbox" checked={picked.includes(column)} onChange={() => toggle(column)} />
+                <span className="min-w-0 flex-1 truncate" title={column}>
+                  {column}
+                </span>
+              </label>
+            ))}
+          </div>
+          {/* What is NOT being emptied, which is the half nobody thinks to
+              ask about until a row they believed was blank turns out not
+              to be. */}
+          {clearKeptNote(clearing) && (
+            <p className="mt-1 text-[10px] leading-snug text-amber-800">{clearKeptNote(clearing)}</p>
+          )}
+        </div>
+      )}
 
       <RowPreview rows={rows} columns={columns} />
     </Dialog>

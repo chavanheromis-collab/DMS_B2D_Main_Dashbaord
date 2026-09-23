@@ -243,31 +243,93 @@ export function filterNameProblem(name, registry = current) {
   return ''
 }
 
-const onTab = (filter, tab) => !tab || filter.tab === tab
+const onTab = (filter, tab, anyTab = false) => anyTab || !tab || filter.tab === tab
 
 /**
  * The widgets that have a named filter, as picker options.
  *
  * `tab` narrows to filters written on that tab: a filter about another
- * tab's columns would be asked of rows that do not have them.
+ * tab's columns is asked of rows that may not have them.
+ *
+ * `anyTab` lifts that, for the conditions a filter can be used in from a
+ * different tab. Every option then says whether it is on `tab` (`sameTab`)
+ * and which tab it was written on (`tab`), and the ones on this tab come
+ * first -- they are the ones certain to work. See `missingColumns` for the
+ * check that says whether one of the others will.
  */
-export function filterWidgetOptions(registry = current, { tab = '' } = {}) {
+export function filterWidgetOptions(registry = current, { tab = '', anyTab = false } = {}) {
   const seen = new Map()
   for (const filter of (registry || EMPTY_FILTERS).list) {
-    if (!onTab(filter, tab) || seen.has(filter.widgetId)) continue
+    if (!onTab(filter, tab, anyTab)) continue
+    const sameTab = !tab || filter.tab === tab
+    const known = seen.get(filter.widgetId)
+    if (known) {
+      // One widget may keep filters on more than one tab; it is "on this
+      // tab" if any of them is.
+      if (sameTab && !known.sameTab) Object.assign(known, { sameTab: true, tab: filter.tab })
+      continue
+    }
     seen.set(filter.widgetId, {
       value: filter.widgetId,
       label: filter.pageName ? `${filter.pageName} › ${filter.widgetTitle}` : filter.widgetTitle,
+      tab: filter.tab,
+      sameTab,
     })
   }
-  return [...seen.values()]
+  return [...seen.values()].sort((a, b) => Number(b.sameTab) - Number(a.sameTab))
 }
 
 /** One widget's named filters, as picker options. */
-export function filterOptionsIn(registry = current, widgetId = '', { tab = '' } = {}) {
+export function filterOptionsIn(registry = current, widgetId = '', { tab = '', anyTab = false } = {}) {
   return (registry || EMPTY_FILTERS).list
-    .filter((filter) => filter.widgetId === widgetId && onTab(filter, tab))
+    .filter((filter) => filter.widgetId === widgetId && onTab(filter, tab, anyTab))
     .map((filter) => ({ value: filter.ref, label: filter.name, name: filter.name }))
+}
+
+/**
+ * Every column a filter reads, by name -- including the ones behind a
+ * filter it uses and the ones a formula condition names in brackets.
+ *
+ * This is what makes a filter written on one tab usable on another: the
+ * conditions are asked of whatever row they are given, and a row answers
+ * for a column by NAME. MASTER and Quotations both have a `Branch`, so a
+ * "Pune only" filter written on either fits both.
+ */
+export function filterColumns(filter, registry = current, seen = new Set()) {
+  if (!filter || seen.has(filter.ref)) return []
+  seen.add(filter.ref)
+
+  const out = new Set()
+  for (const c of filter.conditions || []) {
+    // A condition switched off (see ConditionBuilder's per-row toggle) is
+    // not asked of a row and so needs nothing from it -- counting its
+    // column here would make a filter look like it needs a column it does
+    // not currently read, and refuse a tab it would actually fit.
+    if (!c || c.disabled) continue
+    if (c.operator === FILTER_OPERATOR) {
+      for (const column of filterColumns(namedFilterByRef(c.value, registry), registry, seen)) out.add(column)
+    } else if (c.operator === 'formula') {
+      for (const match of String(c.value ?? '').matchAll(/\[([^\]]+)\]/g)) out.add(match[1].trim())
+    } else if (c.column && !String(c.column).startsWith('=')) {
+      out.add(c.column)
+    }
+  }
+  return [...out]
+}
+
+/**
+ * The columns this filter reads that a tab does not have.
+ *
+ * Empty when they are all there -- and also when the tab's columns are not
+ * known, because saying "missing" on no evidence would call every filter
+ * broken. A row with none of a filter's columns fails every condition on
+ * them, so a filter with something missing here matches nothing: the same
+ * "fails closed" rule a broken filter follows, said out loud instead of
+ * found out as a zero.
+ */
+export function missingColumns(filter, headers, registry = current) {
+  if (!filter || !Array.isArray(headers) || headers.length === 0) return []
+  return filterColumns(filter, registry).filter((column) => !headers.includes(column))
 }
 
 /** “Walk-ins pending”, for the summaries that list conditions. */

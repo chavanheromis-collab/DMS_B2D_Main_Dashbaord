@@ -17,6 +17,7 @@ import {
   clearPlan,
   creatableColumns,
   mapRow,
+  pickedClearColumns,
   resolvePairs,
   routeFor,
   rowLimitOf,
@@ -528,6 +529,23 @@ function transferRoute(page, body, ref, target, move) {
   return route
 }
 
+/**
+ * The column names a request picked, as a list.
+ *
+ * An ARRAY, read as one -- never a comma-joined string. A header is
+ * whatever somebody typed in Google, and "Amount, incl. GST" is a perfectly
+ * ordinary thing to call a column; splitting on commas would turn one
+ * column nobody may empty into two names that match nothing.
+ *
+ * Absent means "no choice made", which `pickedClearColumns` reads as the
+ * whole plan.
+ */
+function columnsFrom(body) {
+  return (Array.isArray(body?.columns) ? body.columns : [])
+    .map((column) => String(column ?? '').trim())
+    .filter(Boolean)
+}
+
 /** [{ row, fp }] out of a request body, validated. */
 function rowRefsFrom(body) {
   const list = Array.isArray(body.rows) ? body.rows : []
@@ -648,6 +666,14 @@ async function deleteOp(res, access, sources, page, ref, body) {
  *   like a record. The detail form refuses to empty those one at a time;
  *   two hundred at once cannot be the way round it.
  *
+ *   WHICH OF THEM, if the request says. A clear used to take every column
+ *   the person could write, which on an admin's table is the whole row --
+ *   so "empty the two follow-up fields on these eleven rows" was not a
+ *   thing anybody could ask for. The dialog now picks, and the picked list
+ *   is INTERSECTED with the set above rather than believed: it can only
+ *   ever empty fewer columns than the grants already allowed, never one
+ *   more. See `pickedClearColumns`.
+ *
  *   THE ROWS ARE STILL THE ROWS. Same fingerprint check as a delete, and
  *   the same all-or-nothing refusal. Clearing is not undoable either, and
  *   clearing the wrong rows is exactly as bad as deleting the right
@@ -663,11 +689,18 @@ async function clearOp(res, access, sources, page, ref, body) {
   requireSome(wanted, rowLimitOf(widget))
 
   const sheet = await verifyRows(sheetId, tab, wanted)
-  const { clear } = clearPlan(widget, sheet.headers, {
+  const plan = clearPlan(widget, sheet.headers, {
     editable: access.editable?.[ref] || [],
     isAdmin: access.isAdmin,
   })
-  if (clear.length === 0) throw forbid('None of these columns can be emptied')
+  if (plan.clear.length === 0) throw forbid('None of these columns can be emptied')
+
+  // What the browser asked for, INTERSECTED with what the plan allows --
+  // see `pickedClearColumns`. The request can only ever empty fewer
+  // columns than the stored config already permits, never more, so the
+  // picker on the dialog is a narrowing and not a new way in.
+  const clear = pickedClearColumns(plan, columnsFrom(body))
+  if (clear.length === 0) throw forbid('None of those columns can be emptied')
 
   return res.status(200).json(await clearRows(sheetId, tab, wanted.map((w) => w.row), clear))
 }

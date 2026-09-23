@@ -1,11 +1,18 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { doc, setDoc } from 'firebase/firestore'
 import { AlertTriangle, ArrowUpDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Layers, Move, Palette, Printer, Redo2, RefreshCw, RotateCcw, StickyNote, Undo2, X } from 'lucide-react'
 import { db } from '../firebase'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useSpace } from '../context/SpaceContext.jsx'
-import { activeSpace, spaceForPage, spacesForUser, stampSpace } from '../lib/spaces'
+import {
+  activeSpace,
+  pagesInSpaceFor,
+  spaceForPage,
+  spacePageCounts,
+  spacesForUser,
+  stampSpace,
+} from '../lib/spaces'
 import StickyNotes from '../components/StickyNotes.jsx'
 import { NotesLayerProvider } from '../context/NotesLayer.jsx'
 import { newNote } from '../lib/stickyNotes'
@@ -82,7 +89,7 @@ import { styleClass, styleVars, withPageTheme } from '../lib/widgetStyle'
 import { DEFAULT_DESIGN, clampDesign, designClass, designVars, moveItem } from '../lib/pageDesign'
 import { mergeVisuals } from '../lib/chartVisuals'
 import { backgroundLayers, sidebarSurface, usesLightText } from '../lib/pageBackground'
-import { applyWidgetControls, initialControlValues } from '../lib/widgetControls'
+import { applyWidgetControls, applyWidgetControlsByTab, initialControlValues } from '../lib/widgetControls'
 import { fixedValues, initialValues, kindNarrows, normalizeControls, optionRows, splitControls } from '../lib/pageControls'
 import { scopeFilter } from '../lib/userScope'
 import { stripUndefined } from '../lib/firestoreSafe'
@@ -179,6 +186,10 @@ function estimateWidgetHeight(type) {
 export default function Dashboard() {
   const { pageId } = useParams()
   const navigate = useNavigate()
+  // A /s/<dashboard> share link forwards to the root carrying the
+  // dashboard it asked for. That is a choice already made, so the chooser
+  // stands aside rather than asking it again. See App.jsx's SpaceLink.
+  const fromLink = Boolean(useLocation().state?.space)
   const { user, userDoc, isAdmin, getIdToken } = useAuth()
 
   // Which of this account's dashboards is open. Each has its own pages,
@@ -196,6 +207,14 @@ export default function Dashboard() {
   const allowedSpaces = useMemo(
     () => spacesForUser(spaces, allPages, accessByPage, isAdmin),
     [spaces, allPages, accessByPage, isAdmin]
+  )
+
+  // What the switcher says about each name: how many pages this person can
+  // actually open in that dashboard. Counted from the same grants that
+  // decide which dashboards are offered, so the two cannot disagree.
+  const spaceCounts = useMemo(
+    () => spacePageCounts(allPages, accessByPage, isAdmin),
+    [allPages, accessByPage, isAdmin]
   )
 
   // The dashboard the URL is asking for. A link to a page IS a link to the
@@ -333,6 +352,38 @@ export default function Dashboard() {
   const visiblePages = useMemo(
     () => orderPages(sidebarPages(allowedPages), pageOrder),
     [allowedPages, pageOrder]
+  )
+
+  /**
+   * Going to another dashboard: choose it AND land on a page of it, in the
+   * same gesture.
+   *
+   * Choosing alone was the flicker. The URL still named a page of the
+   * dashboard being left, which is not a page of the one being entered --
+   * so for a render or two `page` was null, the canvas drew its empty
+   * state, the heading fell back to "Dashboard" and the backdrop dropped
+   * to the default, and only then did the "no page in the URL" effect
+   * below navigate somewhere real. Nobody asked for that screen and it was
+   * on for long enough to see.
+   *
+   * Picking the page HERE closes that window: the space and the URL change
+   * together, so the first render after the switch already has the page it
+   * is going to draw.
+   */
+  const goToSpace = useCallback(
+    (id) => {
+      if (!id || id === spaceId) return
+      chooseSpace(id)
+      const first = orderPages(
+        sidebarPages(pagesInSpaceFor(allPages, accessByPage, isAdmin, id)),
+        pageOrder
+      )[0]
+      // No page there to land on -- an empty dashboard an admin is still
+      // building. The effect below then has nothing to do either, and the
+      // canvas says so rather than being sent somewhere that is not there.
+      if (first) navigate(`/d/${first.id}`)
+    },
+    [spaceId, chooseSpace, allPages, accessByPage, isAdmin, pageOrder, navigate]
   )
 
   const savedPage = pages.find((p) => p.id === pageId) || null
@@ -1644,9 +1695,23 @@ export default function Dashboard() {
   // navigating mid-render triggers a React state-update warning and can
   // re-enter this component before it has finished committing.
   useEffect(() => {
-    if (wsLoading || page || visiblePages.length === 0) return
+    if (wsLoading || page) return
+
+    // Opened at the root with more than one dashboard to choose from: ask,
+    // rather than answering with whichever one this browser was in last.
+    // Only at the ROOT -- a URL naming a page is somebody being sent to
+    // that page, and a URL naming a page that has since been deleted is
+    // still not a question about which dashboard they meant.
+    //
+    // `fromLink` is a /s/<dashboard> share link, which has already chosen.
+    if (!pageId && !fromLink && allowedSpaces.length > 1) {
+      navigate('/dashboards', { replace: true })
+      return
+    }
+
+    if (visiblePages.length === 0) return
     navigate(`/d/${visiblePages[0].id}`, { replace: true })
-  }, [wsLoading, page, visiblePages, navigate])
+  }, [wsLoading, page, pageId, fromLink, allowedSpaces.length, visiblePages, navigate])
 
   const totalLabel = useMemo(() => {
     const primary = view.widgets.find((w) => w.type === 'table')
@@ -2400,16 +2465,40 @@ export default function Dashboard() {
                             // label-keyed maps below, so its target has to
                             // travel with them. See mapFlowBlendRefs.
                             widget={mapFlowBlendRefs(widget, labelFor)}
-                            // The whole map of tabs, unblended. A flow
-                            // hops between tabs, so it cannot be handed
-                            // one set of rows like every other widget --
-                            // and its blend is PER TREE rather than per
-                            // widget (see `tree.blend`), joined inside
-                            // `buildFlow` where the tree's own tab is
-                            // known. There is nothing for the widget-level
-                            // blend to do here.
-                            rowsByTab={rowsByLabel}
-                            rawRowsByTab={rawRowsByLabel}
+                            // The whole map of tabs, unblended, and THEN
+                            // this widget's own controls -- a flow hops
+                            // between tabs, so it cannot be handed one
+                            // narrowed array the way `rows` narrows every
+                            // other widget's; it is narrowed a tab at a
+                            // time instead. A column control (dropdown,
+                            // slider…) only ever means this widget's own
+                            // tab; a button's conditions carry their own
+                            // tab each, and a named filter among them
+                            // reaches every OTHER tab whose columns it can
+                            // read too. See applyWidgetControlsByTab. Its
+                            // blend is PER TREE rather than per widget
+                            // (see `tree.blend`), joined inside `buildFlow`
+                            // where the tree's own tab is known -- there is
+                            // nothing for the widget-level blend to do
+                            // here.
+                            rowsByTab={
+                              myControls.length
+                                ? applyWidgetControlsByTab(rowsByLabel, myControls, myValues, {
+                                    dateOrder,
+                                    primaryTab: widget.tab,
+                                    headersByTab: headersByLabel,
+                                  })
+                                : rowsByLabel
+                            }
+                            rawRowsByTab={
+                              myControls.length
+                                ? applyWidgetControlsByTab(rawRowsByLabel, myControls, myValues, {
+                                    dateOrder,
+                                    primaryTab: widget.tab,
+                                    headersByTab: headersByLabel,
+                                  })
+                                : rawRowsByLabel
+                            }
                             headersByTab={headersByLabel}
                             crossFilters={crossFilters}
                             onCrossFilter={toggleCrossFilter}
@@ -2691,7 +2780,8 @@ export default function Dashboard() {
         surface={sidebarSurface(page?.background)}
         spaces={allowedSpaces}
         spaceId={spaceId}
-        onSpace={chooseSpace}
+        onSpace={goToSpace}
+        spaceCounts={spaceCounts}
         pages={visiblePages}
         activePageId={pageId}
         title={page?.name || 'Dashboard'}

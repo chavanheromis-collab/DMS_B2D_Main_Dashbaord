@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   GripVertical,
-  LayoutGrid,
   LogOut,
   Plus,
   Search,
@@ -16,6 +15,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useLocalState } from '../hooks/usePageData'
 import { groupPages, navLabelFor } from '../lib/workspace'
 import { PageIcon } from './PageIcon.jsx'
+import SpaceMenu from './SpaceMenu.jsx'
 
 export const SIDEBAR_WIDTH = 248
 export const SIDEBAR_RAIL = 64
@@ -44,6 +44,9 @@ export default function Sidebar({
   spaces = [],
   spaceId,
   onSpace,
+  // { [spaceId]: pages this person can open there } -- what the switcher
+  // says about each name. See spacePageCounts in lib/spaces.js.
+  spaceCounts = {},
   // The page's own backdrop colour, so the sidebar sits WITH the dashboard
   // rather than beside it -- see lib/pageBackground.js. Null means the page
   // has no backdrop of its own and the stock panel is right.
@@ -118,28 +121,36 @@ export default function Sidebar({
   // sliding over the page would be pointless).
   const renderBody = (collapsed) => (
     <div className="flex h-full flex-col">
-      {/* --- Brand + collapse ------------------------------------------- */}
+      {/* --- Which dashboard, + collapse --------------------------------
+          The name at the top IS the switcher: the thing that says where you
+          are is the thing to press to go somewhere else. It stays reachable
+          on the rail, which is where the old picker went missing -- picking
+          a page collapses the sidebar on purpose, and that is exactly when
+          somebody next wants to leave for another dashboard. One dashboard
+          draws the name and no menu. See SpaceMenu. */}
       <div className={`flex items-center gap-2 px-3 py-3 ${collapsed ? 'justify-center' : ''}`}>
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-sky-400 text-white shadow-sm">
-          <LayoutGrid size={16} />
-        </div>
+        <SpaceMenu
+          spaces={spaces}
+          spaceId={spaceId}
+          onSpace={onSpace}
+          counts={spaceCounts}
+          collapsed={collapsed}
+          onPicked={onCloseMobile}
+        />
         {!collapsed && (
           <>
-            <span className="truncate text-sm font-semibold text-ink">
-              {spaces.find((s) => s.id === spaceId)?.name || 'Dashboards'}
-            </span>
             {/* While peeking, this button is how you make it STAY -- which
                 is the whole reason it is still here. */}
             <button
               onClick={onToggleCollapsed}
-              className="ml-auto hidden rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 lg:block"
+              className="ml-auto hidden shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 lg:block"
               title={peeking ? 'Keep the sidebar open' : 'Collapse sidebar'}
             >
               <ChevronLeft size={15} className={peeking ? 'rotate-180' : ''} />
             </button>
             <button
               onClick={onCloseMobile}
-              className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden"
+              className="ml-auto shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden"
               title="Close"
             >
               <X size={16} />
@@ -156,28 +167,6 @@ export default function Sidebar({
         >
           <ChevronRight size={15} />
         </button>
-      )}
-
-      {/* --- Which dashboard ---------------------------------------------
-          Only when there IS a choice. One dashboard is the ordinary case
-          and a picker offering a single option is furniture that has to be
-          read before it can be ignored. */}
-      {!collapsed && spaces.length > 1 && (
-        <div className="px-3 pb-2">
-          <select
-            value={spaceId || ''}
-            onChange={(e) => onSpace?.(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 shadow-sm"
-            title="Switch dashboard — its pages, sheets and entrance are its own"
-          >
-            {spaces.map((space) => (
-              <option key={space.id} value={space.id}>
-                {space.icon ? `${space.icon} ` : ''}
-                {space.name || 'Untitled dashboard'}
-              </option>
-            ))}
-          </select>
-        </div>
       )}
 
       {/* --- Page search ------------------------------------------------- */}

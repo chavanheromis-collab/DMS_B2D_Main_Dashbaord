@@ -8,6 +8,7 @@ import {
   NOTE_H,
   NOTE_W,
   removeNote,
+  resizeNote,
   STICKY_COLOURS,
   STICKY_INK,
   tiltOf,
@@ -67,11 +68,16 @@ function NoteText({ note, onText, onDone }) {
 }
 
 export default function StickyNotes({ notes, onNotes, canvasWidth = 0, hidden = false }) {
-  // The drag lives in a ref and is mirrored into state: the pointer
-  // handlers fire between renders and must see the move that just
-  // happened, not the one React has drawn.
+  // Both the move and the resize live in a ref and are mirrored into state:
+  // the pointer handlers fire between renders and must see the drag that
+  // just happened, not the one React has drawn. Two of them rather than
+  // one, because a note being dragged and a note being stretched need
+  // different arithmetic on the way down (see `up` below) and a single
+  // "what is happening" value would have to keep re-deciding which.
   const dragRef = useRef(null)
   const [drag, setDrag] = useState(null)
+  const resizeRef = useRef(null)
+  const [resize, setResize] = useState(null)
 
   // Read by the handlers, which are bound once and outlive any one note.
   const latest = useRef({ notes, canvasWidth })
@@ -82,20 +88,35 @@ export default function StickyNotes({ notes, onNotes, canvasWidth = 0, hidden = 
   useEffect(() => {
     const move = (event) => {
       const d = dragRef.current
-      if (!d) return
-      const next = { ...d, dx: event.clientX - d.startX, dy: event.clientY - d.startY }
-      dragRef.current = next
-      setDrag(next)
+      if (d) {
+        const next = { ...d, dx: event.clientX - d.startX, dy: event.clientY - d.startY }
+        dragRef.current = next
+        setDrag(next)
+      }
+      const r = resizeRef.current
+      if (r) {
+        const next = { ...r, dx: event.clientX - r.startX, dy: event.clientY - r.startY }
+        resizeRef.current = next
+        setResize(next)
+      }
     }
 
     const up = () => {
       const d = dragRef.current
       dragRef.current = null
       setDrag(null)
-      if (!d) return
-      if (Math.abs(d.dx) < DRAG_THRESHOLD && Math.abs(d.dy) < DRAG_THRESHOLD) return
-      const moved = moveNote(d.note, d.dx, d.dy, latest.current.canvasWidth)
-      commit.current?.(updateNote(latest.current.notes, d.note.id, { x: moved.x, y: moved.y }))
+      if (d && (Math.abs(d.dx) >= DRAG_THRESHOLD || Math.abs(d.dy) >= DRAG_THRESHOLD)) {
+        const moved = moveNote(d.note, d.dx, d.dy, latest.current.canvasWidth)
+        commit.current?.(updateNote(latest.current.notes, d.note.id, { x: moved.x, y: moved.y }))
+      }
+
+      const r = resizeRef.current
+      resizeRef.current = null
+      setResize(null)
+      if (r && (Math.abs(r.dx) >= DRAG_THRESHOLD || Math.abs(r.dy) >= DRAG_THRESHOLD)) {
+        const sized = resizeNote(r.note, r.dx, r.dy, latest.current.canvasWidth)
+        commit.current?.(updateNote(latest.current.notes, r.note.id, { w: sized.w, h: sized.h }))
+      }
     }
 
     // On the note alone, a hand that outruns it mid-drag would drop it there.
@@ -117,6 +138,18 @@ export default function StickyNotes({ notes, onNotes, canvasWidth = 0, hidden = 
     setDrag(d)
   }
 
+  const startResize = (event, note) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    // A resize is its own gesture, not a drag that happens to start on the
+    // corner -- stopped here so the header's pointerdown (which would move
+    // the note instead) never also fires for the same press.
+    event.stopPropagation()
+    const r = { note, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0 }
+    resizeRef.current = r
+    setResize(r)
+  }
+
   // Hidden is not deleted. The notes are still there, still saved, still on
   // the page the moment they are asked for again -- so putting them away is
   // a thing somebody will actually do, rather than a decision they have to
@@ -133,24 +166,36 @@ export default function StickyNotes({ notes, onNotes, canvasWidth = 0, hidden = 
         const dx = held ? drag.dx : 0
         const dy = held ? drag.dy : 0
         const tilt = tiltOf(note.id)
+
+        // Resizing previews through the exact function that will run on
+        // release, so what is dragged is what gets kept -- no separate
+        // arithmetic here to drift out of step with `resizeNote`'s own
+        // floors and edge clamp.
+        const sizing = resize?.note.id === note.id
+        const size = sizing ? resizeNote(note, resize.dx, resize.dy, canvasWidth) : note
+
         return (
           <div
             key={note.id}
             className={`sticky-note pointer-events-auto group/note absolute flex flex-col ${
-              held ? 'z-10' : ''
+              held || sizing ? 'z-10' : ''
             }`}
             style={{
               left: note.x,
               top: note.y,
-              width: NOTE_W,
-              minHeight: NOTE_H,
+              width: size.w || NOTE_W,
+              minHeight: size.h || NOTE_H,
               background: `linear-gradient(160deg, ${skin.bg} 0%, ${skin.bg} 62%, ${skin.edge}44 100%)`,
               color: STICKY_INK,
               // Picked up, it straightens and rises -- which is what a hand
-              // lifting a piece of paper off a wall actually does.
+              // lifting a piece of paper off a wall actually does. Not
+              // while it is being resized: growing AND leaning at once
+              // reads as the note sliding rather than stretching.
               transform: held
                 ? `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.03)`
-                : `rotate(${tilt}deg)`,
+                : sizing
+                  ? 'rotate(0deg)'
+                  : `rotate(${tilt}deg)`,
             }}
           >
             {/* A strip of tape. The one detail that makes the difference
@@ -181,11 +226,16 @@ export default function StickyNotes({ notes, onNotes, canvasWidth = 0, hidden = 
                   style={{ background: c.edge }}
                 />
               ))}
-              {/* Cancel. No confirmation: being asked "are you sure?" about
-                  a scrap of paper is worse than losing one. */}
+              {/* Take it down. Asked first -- there is no undo, and a note
+                  can hold something nobody meant to lose to a stray click
+                  on a button that sits this close to the drag handle. */}
               <button
                 onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => onNotes(removeNote(notes, note.id))}
+                onClick={() => {
+                  if (window.confirm('Delete this sticky note? This cannot be undone.')) {
+                    onNotes(removeNote(notes, note.id))
+                  }
+                }}
                 title="Take this note down"
                 className="ml-auto rounded-full p-0.5 text-black/30 transition-colors hover:bg-black/5 hover:text-rose-600"
               >
@@ -204,10 +254,20 @@ export default function StickyNotes({ notes, onNotes, canvasWidth = 0, hidden = 
               onDone={() => commit.current(keepWritten(latest.current.notes))}
             />
 
-            {/* The corner lifting off the wall. Drawn with a gradient
+            {/* The corner lifting off the wall doubles as the resize
+                handle -- drag it to stretch the note, the same corner a
+                text box is resized from. It is drawn with a gradient
                 rather than an image, so it costs nothing and takes the
-                note's own colour. */}
-            <span aria-hidden className="sticky-curl pointer-events-none absolute bottom-0 right-0" />
+                note's own colour; the fold is what already tells the eye
+                "this corner is different", and picking it up is what
+                makes that true. */}
+            <span
+              onPointerDown={(event) => startResize(event, note)}
+              title="Drag to resize"
+              className={`sticky-curl pointer-events-auto absolute bottom-0 right-0 cursor-nwse-resize transition-transform duration-150 group-hover/note:scale-125 ${
+                sizing ? 'scale-125' : ''
+              }`}
+            />
           </div>
         )
       })}

@@ -427,13 +427,62 @@ export function clearPlan(widget, columns, { editable = [], isAdmin = false } = 
   }
 }
 
+/**
+ * The columns a clear actually empties, once somebody has picked some.
+ *
+ * A NARROWING, and never a widening. The plan above is worked out from
+ * stored config -- this person's grants on this tab, minus the fields the
+ * admin marked as ones a record must always have -- and a choice can only
+ * take names OUT of it. Naming a column that is locked, required, or not
+ * on the tab at all buys nothing, which is exactly what makes it safe to
+ * let the browser have a say here: the worst a crafted request can do is
+ * empty fewer columns than it was already allowed to.
+ *
+ * No choice at all means the whole plan. That is what every press did
+ * before the picker existed, and what a request that predates it still
+ * means -- so nothing already out there changes behaviour.
+ */
+export function pickedClearColumns(plan, asked) {
+  const clear = plan?.clear || []
+  const list = (asked || []).filter(Boolean)
+  if (list.length === 0) return clear
+  const wanted = new Set(list)
+  return clear.filter((column) => wanted.has(column))
+}
+
 const andList = (names) => {
   const list = (names || []).filter(Boolean)
   if (list.length <= 1) return list.join('')
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
 }
 
-/** What a clear will do, said before it does it. */
+/**
+ * What a clear will NOT touch, said next to what it will.
+ *
+ * The half nobody thinks to ask about until a row they believed was blank
+ * turns out not to be -- so it is on the dialog whether or not anybody
+ * changed the ticks. Empty string when there is nothing to say, which is
+ * the common case on a table whose admin required nothing.
+ */
+export function clearKeptNote({ kept = [], locked = [] } = {}) {
+  const parts = []
+  if (kept.length > 0) {
+    parts.push(`${andList(kept)} ${kept.length === 1 ? 'stays' : 'stay'} — ${kept.length === 1 ? 'it cannot' : 'they cannot'} be left empty.`)
+  }
+  if (locked.length > 0) {
+    parts.push(`${locked.length} ${locked.length === 1 ? 'column is' : 'columns are'} not yours to edit and ${locked.length === 1 ? 'is' : 'are'} untouched.`)
+  }
+  return parts.join(' ')
+}
+
+/**
+ * What a clear will do, said before it does it.
+ *
+ * Still one sentence for the places that have no room for a picker -- the
+ * dialog itself now ticks the columns one by one and pairs them with
+ * `clearKeptNote`, which is the same two halves laid out rather than a
+ * different set of facts.
+ */
 export function clearNote({ clear = [], kept = [], locked = [] } = {}) {
   if (clear.length === 0) return 'There is nothing here that you can empty.'
 
@@ -441,12 +490,8 @@ export function clearNote({ clear = [], kept = [], locked = [] } = {}) {
   const rest = clear.length > 4 ? ` and ${clear.length - 4} more` : ''
   const parts = [`Empties ${clear.length === 1 ? 'one column' : `${clear.length} columns`}: ${shown}${rest}.`]
 
-  if (kept.length > 0) {
-    parts.push(`${andList(kept)} ${kept.length === 1 ? 'stays' : 'stay'} — ${kept.length === 1 ? 'it cannot' : 'they cannot'} be left empty.`)
-  }
-  if (locked.length > 0) {
-    parts.push(`${locked.length} ${locked.length === 1 ? 'column is' : 'columns are'} not yours to edit and ${locked.length === 1 ? 'is' : 'are'} untouched.`)
-  }
+  const stays = clearKeptNote({ kept, locked })
+  if (stays) parts.push(stays)
   return parts.join(' ')
 }
 
@@ -539,6 +584,9 @@ export const MAX_PAIRS = 100
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 export const rowCount = (n) => plural(n, 'row', 'rows')
+
+/** The other half of "3 columns in 12 rows". */
+export const columnCount = (n) => plural(n, 'column', 'columns')
 
 /**
  * The sentence on the confirm button.

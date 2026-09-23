@@ -41,7 +41,13 @@ import { mediaColumnsOf, mediaOf } from '../../lib/media.js'
 import MediaViewer, { MediaStrip } from '../MediaViewer.jsx'
 import RowDetailPanel from '../RowDetailPanel.jsx'
 import ColumnFilterMenu from '../ColumnFilterMenu.jsx'
-import { activeFilterColumns, applyColumnFilters, columnIsFiltered } from '../../lib/columnFilters'
+import {
+  activeFilterColumns,
+  applyColumnFilters,
+  columnIsFiltered,
+  compareDateCells,
+  isDateColumn,
+} from '../../lib/columnFilters'
 import RowNotePopover from '../RowNotePopover.jsx'
 import ShareRowDialog from '../ShareRowDialog.jsx'
 import { rowSnapshot, sharableColumns, shareEnabled } from '../../lib/rowShare'
@@ -384,7 +390,10 @@ export default function TableWidget({
 
   // Column filters run FIRST, then the table's own search box narrows what
   // they left -- the same order a spreadsheet uses.
-  const columnFiltered = useMemo(() => applyColumnFilters(rows, colFilters), [rows, colFilters])
+  const columnFiltered = useMemo(
+    () => applyColumnFilters(rows, colFilters, { dateOrder }),
+    [rows, colFilters, dateOrder]
+  )
 
   const searched = useMemo(() => {
     const q = localSearch.trim().toLowerCase()
@@ -426,18 +435,31 @@ export default function TableWidget({
     [sorts, defaultSorts]
   )
 
+  // Which of the sorted columns hold dates. Those sort by the date, not by
+  // the text of it -- "03/06/2024" is after "12/05/2024", and as text it is
+  // before. Only the columns being sorted are looked at.
+  const sortedDateColumns = useMemo(
+    () => new Set(sorts.map((s) => s.column).filter((c) => isDateColumn(rows, c, dateOrder))),
+    [rows, sorts, dateOrder]
+  )
+
   const sorted = useMemo(() => {
     if (sorts.length === 0) return searched
     const out = [...searched]
     out.sort((a, b) => {
       for (const { column, dir } of sorts) {
+        if (sortedDateColumns.has(column)) {
+          const byDate = compareDateCells(a[column], b[column], dir, dateOrder)
+          if (byDate !== 0) return byDate
+          continue
+        }
         const cmp = collator.compare(String(a[column] ?? ''), String(b[column] ?? ''))
         if (cmp !== 0) return dir === 'asc' ? cmp : -cmp
       }
       return 0
     })
     return out
-  }, [searched, sorts])
+  }, [searched, sorts, sortedDateColumns, dateOrder])
 
   // --- the selection ----------------------------------------------------
   // Below `sorted` on purpose: every one of these reads it, and `sorted` is
@@ -1013,7 +1035,13 @@ export default function TableWidget({
               // the stored page, not out of this request.
               onDelete={() => onDeleteRows(widget.tab, rowRefs(chosenRows), { widget: widget.id })}
               clearing={clearing}
-              onClearRows={() => onClearRows(widget.tab, rowRefs(chosenRows), { widget: widget.id })}
+              // The columns come from the dialog's own ticks. The server
+              // intersects them with what this person may empty anyway, so
+              // they narrow the clear and can never widen it -- see
+              // pickedClearColumns in lib/rowOps.js.
+              onClearRows={(chosen) =>
+                onClearRows(widget.tab, rowRefs(chosenRows), { widget: widget.id, columns: chosen })
+              }
               // `target` is a REF, not a label -- see copyTargetsFor in
               // pages/Dashboard.jsx. The widget's own id goes with it so the
               // server can read the column mapping out of the stored page
@@ -1463,6 +1491,7 @@ export default function TableWidget({
           // always offer back a value its own filter is currently hiding.
           rows={rows}
           filters={colFilters}
+          dateOrder={dateOrder}
           sort={sorts.find((s) => s.column === menuCol)}
           onSort={sortFromMenu}
           onChange={setColumnFilter}

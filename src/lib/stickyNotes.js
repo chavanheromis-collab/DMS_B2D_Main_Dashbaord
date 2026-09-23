@@ -47,6 +47,17 @@ export const NOTE_W = 190
 export const NOTE_H = 150
 
 /**
+ * How far a note can be shrunk, by dragging its corner.
+ *
+ * A floor, not a fixed size: a note can be stretched as large as a reader
+ * wants, but not shrunk past having room for its own header -- the five
+ * colour dots and the close button -- or it would still exist and nobody
+ * could get hold of it to make it bigger again.
+ */
+export const NOTE_MIN_W = 150
+export const NOTE_MIN_H = 90
+
+/**
  * How far a note leans, in degrees.
  *
  * Nobody sticks a piece of paper on perfectly straight, and a wall of
@@ -82,6 +93,8 @@ export function newNote({ x = 24, y = 24, colour = STICKY_COLOURS[0].value } = {
     text: '',
     x: int(x),
     y: int(y),
+    w: NOTE_W,
+    h: NOTE_H,
     colour: colourOf(colour).value,
   }
 }
@@ -101,6 +114,11 @@ export function readNotes(stored) {
       text: typeof n.text === 'string' ? n.text : '',
       x: int(n.x),
       y: int(n.y),
+      // A note saved before resizing existed has neither field -- it was
+      // always drawn at the one size everybody's notes were, which is
+      // exactly what falling back to that size here keeps true.
+      w: Math.max(NOTE_MIN_W, int(n.w, NOTE_W)),
+      h: Math.max(NOTE_MIN_H, int(n.h, NOTE_H)),
       colour: colourOf(n.colour).value,
     }))
 }
@@ -115,9 +133,10 @@ export function readNotes(stored) {
  */
 export function clampNote(note, canvasWidth = 0) {
   const width = canvasWidth > 0 ? canvasWidth : null
+  const w = int(note.w, NOTE_W)
   return {
     ...note,
-    x: Math.max(0, width === null ? int(note.x) : Math.min(int(note.x), width - NOTE_W)),
+    x: Math.max(0, width === null ? int(note.x) : Math.min(int(note.x), width - w)),
     y: Math.max(0, int(note.y)),
   }
 }
@@ -125,6 +144,30 @@ export function clampNote(note, canvasWidth = 0) {
 /** Where a note ends up after being dragged. */
 export function moveNote(note, dx, dy, canvasWidth = 0) {
   return clampNote({ ...note, x: int(note.x) + int(dx), y: int(note.y) + int(dy) }, canvasWidth)
+}
+
+/**
+ * How big a note ends up after its corner is dragged.
+ *
+ * Floored at `NOTE_MIN_W` / `NOTE_MIN_H`, not clamped further down by
+ * anything the writing needs: the note is paper, not a text box that fits
+ * itself to its content, and shrinking it below the header is the one
+ * thing that would take the handle out of reach of the hand that just
+ * grabbed it.
+ *
+ * Widening is stopped at the right edge of the canvas, the same edge
+ * `clampNote` keeps a note's LEFT side inside -- a note is not much use
+ * half of it off the page in either direction.
+ */
+export function resizeNote(note, dx, dy, canvasWidth = 0) {
+  const startW = int(note.w, NOTE_W)
+  const startH = int(note.h, NOTE_H)
+  const maxW = canvasWidth > 0 ? Math.max(NOTE_MIN_W, canvasWidth - int(note.x)) : Infinity
+  return {
+    ...note,
+    w: Math.round(Math.min(maxW, Math.max(NOTE_MIN_W, startW + int(dx)))),
+    h: Math.round(Math.max(NOTE_MIN_H, startH + int(dy))),
+  }
 }
 
 /** One note changed, the rest untouched. */
@@ -135,9 +178,9 @@ export function updateNote(notes, id, patch) {
 /**
  * A note taken down.
  *
- * There is no undo and there is deliberately no confirmation either: a
- * sticky note is a scrap of paper, and being asked "are you sure?" about a
- * scrap of paper is worse than losing one.
+ * There is still no undo -- the confirmation asked before this runs (see
+ * StickyNotes.jsx) is what stands in for one, and this function itself
+ * stays a plain removal so a test can call it without a dialog in the way.
  */
 export function removeNote(notes, id) {
   return (notes || []).filter((n) => n.id !== id)

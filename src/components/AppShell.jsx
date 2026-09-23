@@ -26,6 +26,7 @@ export default function AppShell({
   spaces,
   spaceId,
   onSpace,
+  spaceCounts,
   // The page's backdrop colour, passed straight through -- the sidebar is
   // what wears it.
   surface,
@@ -98,6 +99,7 @@ export default function AppShell({
         spaces={spaces}
         spaceId={spaceId}
         onSpace={onSpace}
+        spaceCounts={spaceCounts}
         surface={surface}
         peeking={peeking && collapsed}
         onPeekEnter={allowed || peeking ? keepOpen : undefined}

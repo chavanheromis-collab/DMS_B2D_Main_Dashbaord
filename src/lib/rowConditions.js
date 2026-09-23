@@ -37,14 +37,20 @@ export function usableConditions(owner, tab) {
   return (owner?.[ROW_CONDITIONS] || []).filter((c) => c?.column && (!c.tab || !tab || c.tab === tab))
 }
 
-/** Has anybody written a rule here? */
+/** Has anybody written a rule here that is actually switched on? */
 export function hasRowConditions(owner) {
-  return (owner?.[ROW_CONDITIONS] || []).some((c) => c?.column)
+  return (owner?.[ROW_CONDITIONS] || []).some((c) => c?.column && !c.disabled)
 }
 
-/** How many, for a section button that has to say so without being opened. */
+/**
+ * How many are ON, for a section button that has to say so without being
+ * opened. A condition switched off does not count -- the badge is read as
+ * "how many rules are actually in force", and a "3" sitting over a widget
+ * with one active rule and two paused would be the button lying about the
+ * one thing it exists to say.
+ */
 export function conditionCount(owner) {
-  return (owner?.[ROW_CONDITIONS] || []).filter((c) => c?.column).length
+  return (owner?.[ROW_CONDITIONS] || []).filter((c) => c?.column && !c.disabled).length
 }
 
 /**

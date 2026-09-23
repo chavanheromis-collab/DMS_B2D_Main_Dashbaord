@@ -4,6 +4,7 @@ import { collection, doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
 import { sortPages } from '../lib/workspace'
 import { DEFAULT_SPACE, entranceDocId, inSpace } from '../lib/spaces'
+import { HOME_DOC } from '../lib/homeEntrance'
 
 /**
  * Live view of the whole workspace: every data source and every dashboard
@@ -87,6 +88,28 @@ export function useWorkspace(spaceId = DEFAULT_SPACE) {
  * falls back to the build-time brand until then, so a slow or failed read
  * degrades to "no announcements" rather than to a blank screen.
  */
+export function useHomeEntrance() {
+  // `null` rather than undefined while it reads: every field has a default
+  // that looks finished, so there is nothing to wait for -- the way in
+  // draws in champagne and changes to whatever was configured a moment
+  // later, which is the right trade for one document on one screen.
+  const [home, setHome] = useState(null)
+
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, 'settings', HOME_DOC),
+        (snap) => setHome(snap.exists() ? snap.data() : null),
+        // An account that has never opened the panel has no document and
+        // no rule trouble either -- the defaults are the answer.
+        () => setHome(null)
+      ),
+    []
+  )
+
+  return home
+}
+
 export function useEntrance(spaceId = DEFAULT_SPACE) {
   // Three states, and the third one is why this is not just `null`:
   //

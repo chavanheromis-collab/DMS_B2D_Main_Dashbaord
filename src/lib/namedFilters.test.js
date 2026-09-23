@@ -335,10 +335,10 @@ test('every widget condition panel can be named, beside the list it names', () =
 test('a condition picks a widget, then its filter, and the builder names its own', () => {
   const builder = read('pages/admin/ConditionBuilder.jsx')
   assert.ok(builder.includes('{meta.filterRef ? ('))
-  assert.ok(builder.includes('<NamedFilterPicker value={value} onChange={(v) => onChange({ value: v })} tab={tab} />'))
+  assert.ok(builder.includes('<NamedFilterPicker value={value} onChange={(v) => onChange({ value: v })} tab={tab} columns={columns} />'))
   // Choosing the widget chooses its first filter, so a half-made pick is
   // never an empty condition.
-  assert.ok(builder.includes("onChange={(id) => onChange(filterOptionsIn(registry, id, { tab })[0]?.value || '')}"))
+  assert.ok(builder.includes("onChange={(id) => onChange(filterOptionsIn(registry, id, { tab, anyTab: true })[0]?.value || '')}"))
   assert.ok(builder.includes('{onName && <FilterNameField name={name} onName={onName} />}'))
   assert.ok(builder.includes('<Bookmark size={11} /> named filter'))
 })
