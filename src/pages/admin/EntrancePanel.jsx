@@ -37,6 +37,20 @@ import { entranceDocId } from '../../lib/spaces'
 import { HOME_ACCENTS, accentOf } from '../../lib/homeEntrance'
 import { useSpace } from '../../context/SpaceContext.jsx'
 import EmojiPicker from './EmojiPicker.jsx'
+import EntranceBackground from '../../components/EntranceBackground.jsx'
+import { BG_DEFAULTS, BG_FITS, BG_LIMITS, BG_POSITIONS, backgroundOf } from '../../lib/entranceBackground'
+import {
+  ENTRANCE_FONTS,
+  ROLES_FOR,
+  TEXT_CASES,
+  TEXT_ROLES,
+  TEXT_WEIGHTS,
+  TRACKING_RANGE,
+  hasTextStyle,
+  loadEntranceFonts,
+  textSettings,
+  textStyleFor,
+} from '../../lib/entranceText'
 
 /**
  * The tab, actual size.
@@ -317,6 +331,24 @@ export default function EntrancePanel({ docId = null, variant = 'dashboard' }) {
             })}
           </div>
         </div>
+
+        {/* A picture behind it, for either kind of entrance -- see
+            lib/entranceBackground.js. */}
+        <BackgroundPicture
+          draft={draft}
+          set={set}
+          ground={home ? accentOf(draft).ground : themeOf(draft).bg}
+        />
+
+        {/* Colour, face, size and the rest, for every piece of text this
+            entrance draws -- see lib/entranceText.js. */}
+        <TextStyles
+          draft={draft}
+          set={set}
+          roles={ROLES_FOR[home ? 'home' : 'dashboard']}
+          ground={home ? accentOf(draft).ground : themeOf(draft).bg}
+          ink={home ? accentOf(draft).ink || '#fff' : themeOf(draft).dark ? '#fff' : '#0f172a'}
+        />
 
         <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
           <Field label="Brand name" hint={`Blank uses “${BRAND_NAME}” from the build settings.`}>
@@ -652,6 +684,310 @@ function LogoControls({ slot, draft, set, advice = false }) {
           </p>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * A picture behind the entrance, and how it sits.
+ *
+ * Shown as a small copy of the screen, drawn by the SAME component the
+ * entrance uses, so what is set here is what plays -- the fit, the blur and
+ * the veil included. The settings only appear once there is a picture:
+ * sliders for something that is not there are a question nobody can answer.
+ */
+function BackgroundPicture({ draft, set, ground }) {
+  const bg = backgroundOf(draft)
+  const slider = (key, field, label, unit, hint) => {
+    const [lo, hi] = BG_LIMITS[key]
+    return (
+      <div>
+        <div className="flex items-baseline justify-between">
+          <p className="text-[11px] font-medium text-slate-500" title={hint}>
+            {label}
+          </p>
+          <span className="text-[11px] tabular-nums text-slate-400">
+            {bg[key]}
+            {unit}
+          </span>
+        </div>
+        <input
+          type="range"
+          min={lo}
+          max={hi}
+          step={1}
+          value={bg[key]}
+          onChange={(e) => set({ [field]: Number(e.target.value) })}
+          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600"
+          aria-label={label}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/60 p-2">
+      <p className="mb-1 text-[11px] font-medium text-slate-500">Background picture</p>
+      <div className="flex flex-wrap items-start gap-3">
+        {/* The screen, small -- the entrance's own colour with the picture
+            drawn on it exactly as it will be. */}
+        <div
+          className="relative h-[90px] w-[160px] shrink-0 overflow-hidden rounded-md border border-slate-200"
+          style={{ background: ground }}
+        >
+          <EntranceBackground source={draft} ground={ground} />
+          {!bg && (
+            <span className="absolute inset-0 flex items-center justify-center text-[10px] text-white/60">
+              No picture
+            </span>
+          )}
+        </div>
+
+        <div className="min-w-[220px] flex-1 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <TextInput
+              value={draft.bgImageUrl || ''}
+              onChange={(v) => set({ bgImageUrl: v.trim() })}
+              placeholder="Image link — a Google Drive share link works"
+            />
+            {bg && (
+              <button
+                onClick={() => set({ bgImageUrl: '' })}
+                className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-white"
+                title="Take the picture away; the entrance goes back to its colour"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+
+          {bg && (
+            <>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {slider('opacity', 'bgOpacity', 'Opacity', '%', 'How much of the picture shows')}
+                {slider('overlay', 'bgOverlay', 'Darken with colour', '%', 'A veil of the entrance colour over the picture, so the name stays readable')}
+                {slider('blur', 'bgBlur', 'Blur', 'px', 'Soften a busy picture behind the text')}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex overflow-hidden rounded-lg border border-slate-200">
+                  {BG_FITS.map((f) => (
+                    <button
+                      key={f.value}
+                      onClick={() => set({ bgFit: f.value })}
+                      title={f.hint}
+                      aria-pressed={bg.fit === f.value}
+                      className={`px-2 py-1 text-[11px] ${
+                        bg.fit === f.value ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <Select
+                  value={bg.position}
+                  onChange={(v) => set({ bgPosition: v })}
+                  options={BG_POSITIONS.map((o) => ({ value: o.value, label: `Keep ${o.label.toLowerCase()} in view` }))}
+                  className="w-44"
+                />
+                <Toggle
+                  checked={bg.motion}
+                  onChange={(v) => set({ bgMotion: v })}
+                  label="Slow zoom"
+                />
+                <Toggle
+                  checked={bg.glow}
+                  onChange={(v) => set({ bgGlow: v })}
+                  label="Colour glows on top"
+                />
+                <button
+                  onClick={() =>
+                    // Written as the default VALUES, not cleared: this form
+                    // saves with a merge, and a cleared field would simply
+                    // keep what was stored before.
+                    set({
+                      bgOpacity: BG_DEFAULTS.opacity,
+                      bgOverlay: BG_DEFAULTS.overlay,
+                      bgBlur: BG_DEFAULTS.blur,
+                      bgFit: BG_DEFAULTS.fit,
+                      bgPosition: BG_DEFAULTS.position,
+                      bgMotion: BG_DEFAULTS.motion,
+                      bgGlow: BG_DEFAULTS.glow,
+                    })
+                  }
+                  className="ml-auto text-[11px] text-slate-400 underline hover:text-slate-600"
+                >
+                  Reset settings
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * How each piece of text on the entrance is drawn.
+ *
+ * One row per piece, folded until opened -- five pieces of eight settings
+ * each is a wall nobody reads. Each row shows its sample in the chosen
+ * style, on the entrance's own ground, so the choice is made by looking.
+ *
+ * Every "back to the design" writes NULL rather than removing the field:
+ * this form saves with a merge, and a merge that is not told about a field
+ * keeps what was there.
+ */
+function TextStyles({ draft, set, roles, ground, ink }) {
+  const [open, setOpen] = useState(null)
+  // The display faces the samples need, fetched as they are picked.
+  useEffect(() => loadEntranceFonts(draft), [draft])
+
+  const setRole = (role, patch) =>
+    set({ text: { ...(draft.text || {}), [role]: { ...(draft.text?.[role] || {}), ...patch } } })
+  const resetRole = (role) =>
+    setRole(role, { color: null, font: null, size: null, weight: null, tracking: null, case: null, italic: false, shadow: false })
+
+  return (
+    <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/60 p-2">
+      <p className="mb-1 text-[11px] font-medium text-slate-500">Text styles</p>
+      <div className="space-y-1">
+        {roles.map((role) => {
+          const meta = TEXT_ROLES[role]
+          const t = textSettings(draft, role)
+          const styled = hasTextStyle(draft, role)
+          const isOpen = open === role
+          return (
+            <div key={role} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+              <button
+                onClick={() => setOpen(isOpen ? null : role)}
+                className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-slate-50"
+                aria-expanded={isOpen}
+              >
+                <span className="w-44 shrink-0 text-[11px] font-medium text-slate-600">{meta.label}</span>
+                {/* The sample, in its style, on its ground. */}
+                <span
+                  className="min-w-0 flex-1 truncate rounded px-2 py-1"
+                  style={{ background: ground, color: ink, ...textStyleFor(draft, role), fontSize: t.size ? `${Math.min(t.size, 22)}px` : '13px' }}
+                >
+                  {meta.sample}
+                </span>
+                <span className={`shrink-0 text-[10px] ${styled ? 'text-indigo-600' : 'text-slate-300'}`}>
+                  {styled ? 'styled' : 'as designed'}
+                </span>
+              </button>
+
+              {isOpen && (
+                <div className="grid grid-cols-1 gap-2 border-t border-slate-100 p-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Colour">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={t.color || '#ffffff'}
+                        onChange={(e) => setRole(role, { color: e.target.value })}
+                        className="h-7 w-10 cursor-pointer rounded border border-slate-200 bg-white"
+                        aria-label={`${meta.label} colour`}
+                      />
+                      <button
+                        onClick={() => setRole(role, { color: null })}
+                        disabled={!t.color}
+                        className="text-[11px] text-slate-500 underline disabled:no-underline disabled:opacity-40"
+                      >
+                        {t.color ? 'Theme colour' : 'Theme colour in use'}
+                      </button>
+                    </div>
+                  </Field>
+
+                  <Field label="Font">
+                    <Select
+                      value={t.font || ''}
+                      onChange={(v) => setRole(role, { font: v || null })}
+                      options={ENTRANCE_FONTS.map((f) => ({ value: f.value, label: f.label }))}
+                    />
+                  </Field>
+
+                  <Field label={`Size${t.size ? ` — ${t.size}px` : ''}`}>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="range"
+                        min={meta.px[0]}
+                        max={meta.px[1]}
+                        step={1}
+                        value={t.size ?? Math.round((meta.px[0] + meta.px[1]) / 3)}
+                        onChange={(e) => setRole(role, { size: Number(e.target.value) })}
+                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600"
+                        aria-label={`${meta.label} size`}
+                      />
+                      <button
+                        onClick={() => setRole(role, { size: null })}
+                        disabled={t.size === null}
+                        className="shrink-0 text-[11px] text-slate-500 underline disabled:opacity-40"
+                      >
+                        Auto
+                      </button>
+                    </div>
+                  </Field>
+
+                  <Field label="Weight">
+                    <Select
+                      value={t.weight || ''}
+                      onChange={(v) => setRole(role, { weight: v || null })}
+                      options={TEXT_WEIGHTS}
+                    />
+                  </Field>
+
+                  <Field label={`Letter spacing${t.tracking !== null ? ` — ${t.tracking}em` : ''}`}>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="range"
+                        min={TRACKING_RANGE[0]}
+                        max={TRACKING_RANGE[1]}
+                        step={0.01}
+                        value={t.tracking ?? 0}
+                        onChange={(e) => setRole(role, { tracking: Number(e.target.value) })}
+                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600"
+                        aria-label={`${meta.label} letter spacing`}
+                      />
+                      <button
+                        onClick={() => setRole(role, { tracking: null })}
+                        disabled={t.tracking === null}
+                        className="shrink-0 text-[11px] text-slate-500 underline disabled:opacity-40"
+                      >
+                        Auto
+                      </button>
+                    </div>
+                  </Field>
+
+                  <Field label="Letters">
+                    <Select value={t.case || ''} onChange={(v) => setRole(role, { case: v || null })} options={TEXT_CASES} />
+                  </Field>
+
+                  <div className="flex flex-wrap items-end gap-3 pb-1">
+                    <Toggle checked={t.italic} onChange={(v) => setRole(role, { italic: v })} label="Italic" />
+                    <Toggle checked={t.shadow} onChange={(v) => setRole(role, { shadow: v })} label="Shadow (over a photo)" />
+                  </div>
+
+                  <div className="flex items-end justify-end pb-1">
+                    <button
+                      onClick={() => resetRole(role)}
+                      disabled={!styled}
+                      className="text-[11px] text-slate-400 underline hover:text-slate-600 disabled:opacity-40"
+                    >
+                      Back to the design
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <p className="mt-1 text-[10px] text-slate-400">
+        Fonts marked by name (Playfair, Cinzel…) are fetched only for this entrance; everywhere else the app keeps its own.
+        Sizes are capped on narrow screens so a large name still fits a phone.
+      </p>
     </div>
   )
 }

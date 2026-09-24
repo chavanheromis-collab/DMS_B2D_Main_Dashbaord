@@ -11,6 +11,8 @@ import {
   updateCells,
 } from './_lib/googleSheets.js'
 import { valueIndexFor } from '../src/lib/columnValues.js'
+import { accessFor, applyRowAccess, cleanRules, rowAccessDocId, rowPasses } from '../src/lib/rowAccess.js'
+import { DEFAULT_SPACE, spaceOf } from '../src/lib/spaces.js'
 import { staleRows } from '../src/lib/rowFingerprint.js'
 import {
   canAdd,
@@ -186,6 +188,71 @@ async function forgetReach(uid, pageId) {
   }
 }
 
+// --- Row access by who somebody is ------------------------------------------
+// A dashboard's rules ("the Region attribute limits the Region column") and
+// each person's own values, applied HERE, before a single row leaves -- see
+// src/lib/rowAccess.js. Hiding rows in the browser would be a rule anybody
+// could read round in the network tab.
+//
+// The rules are one small settings document per dashboard, kept for fifteen
+// seconds per warm lambda: every page load reads them, and a change an
+// admin makes is in force by the next refresh either way.
+
+const RULES_TTL_MS = 15 * 1000
+const rulesCache = new Map()
+
+async function rowAccessRules(spaceId) {
+  const id = rowAccessDocId(spaceId)
+  const hit = rulesCache.get(id)
+  if (hit && hit.expires > Date.now()) return hit.rules
+  const snap = await adminDb.doc(`settings/${id}`).get()
+  const rules = cleanRules(snap.exists ? snap.data()?.rules : [])
+  rulesCache.set(id, { rules, expires: Date.now() + RULES_TTL_MS })
+  return rules
+}
+
+/**
+ * The fetched tabs, each narrowed to this person's rows. New objects
+ * throughout: the fetch comes out of a cache shared by everybody on this
+ * lambda, and narrowing it in place would hand the next caller one
+ * person's slice of the sheet.
+ */
+function withRowAccess(data, rules, profile) {
+  if (!rules.length) return data
+  const out = {}
+  for (const [ref, result] of Object.entries(data || {})) {
+    if (!result?.rows) {
+      out[ref] = result
+      continue
+    }
+    const rows = applyRowAccess(result.rows, result.headers || [], rules, profile)
+    out[ref] = rows === result.rows ? result : { ...result, rows }
+  }
+  return out
+}
+
+/**
+ * Refuses a write aimed at a row this person cannot see. A row number is
+ * all a write carries, and row numbers can be guessed; the page not
+ * showing a row is not the same as the row being out of reach.
+ *
+ * `sheet` when the caller already read it fresh; otherwise the cached read,
+ * which is the one the page was drawn from.
+ */
+async function guardRows(access, spaceId, sheetId, tab, rowNumbers, sheet = null) {
+  if (access.isAdmin) return
+  const rules = await rowAccessRules(spaceId)
+  if (!rules.length) return
+  const data = sheet || (await fetchSheetRows(sheetId, tab))
+  const limit = accessFor(rules, access.profile, data.headers || [])
+  if (!limit.limited) return
+  const byNumber = new Map((data.rows || []).map((r) => [r._row, r]))
+  for (const n of rowNumbers) {
+    const row = byNumber.get(Number(n))
+    if (!row || !rowPasses(row, limit)) throw forbid('That row is outside the rows you can see')
+  }
+}
+
 // --- Handler ------------------------------------------------------------
 
 export default async function handler(req, res) {
@@ -326,8 +393,9 @@ async function handleGet(req, res, uid) {
     if (Object.keys(tabHeaders).length) {
       adminDb.doc(`sheetConfigs/${pageId}`).set({ tabHeaders }, { merge: true }).catch(() => {})
     }
+    const visible = access.isAdmin ? data : withRowAccess(data, await rowAccessRules(DEFAULT_SPACE), access.profile)
     res.setHeader('Cache-Control', 'private, max-age=10')
-    return res.status(200).json({ tabs: data, legacy: true })
+    return res.status(200).json({ tabs: visible, legacy: true })
   }
 
   const sources = await getSources(page.sourceIds)
@@ -363,8 +431,12 @@ async function handleGet(req, res, uid) {
   // lambda's own 15-second cache already collapses a burst of loads across
   // users into one Google call, which is where the saving actually came
   // from.
+  // This person's rows only. After the header sync above, which describes
+  // the sheet rather than anybody's share of it.
+  const visible = access.isAdmin ? data : withRowAccess(data, await rowAccessRules(spaceOf(page)), access.profile)
+
   res.setHeader('Cache-Control', 'private, max-age=10')
-  return res.status(200).json({ tabs: data })
+  return res.status(200).json({ tabs: visible })
 }
 
 async function handlePost(req, res, uid) {
@@ -410,6 +482,7 @@ async function handlePost(req, res, uid) {
     if (!allowedLegacy) {
       return res.status(403).json({ error: `You are not allowed to edit "${column}" on the ${tab} tab` })
     }
+    await guardRows(access, DEFAULT_SPACE, legacy.sheetId, tab, cells ? cells.map((c) => c?.row) : [row])
     return res
       .status(200)
       .json(
@@ -440,6 +513,9 @@ async function handlePost(req, res, uid) {
   const { sourceId, tab: tabName } = parseRef(targetRef)
   const source = sources[sourceId]
   if (!source?.sheetId) return res.status(400).json({ error: 'That spreadsheet is no longer connected' })
+
+  // Only rows this person can see -- see `guardRows`.
+  await guardRows(access, spaceOf(page), source.sheetId, tabName, cells ? cells.map((c) => c?.row) : [row])
 
   return res
     .status(200)
@@ -687,7 +763,8 @@ async function deleteOp(res, access, sources, page, ref, body) {
   const wanted = rowRefsFrom(body)
   requireSome(wanted, rowLimitOf(widget))
 
-  await verifyRows(sheetId, tab, wanted)
+  const sheet = await verifyRows(sheetId, tab, wanted)
+  await guardRows(access, spaceOf(page), sheetId, tab, wanted.map((w) => w.row), sheet)
   return res.status(200).json(await deleteRows(sheetId, tab, wanted.map((w) => w.row)))
 }
 
@@ -739,6 +816,7 @@ async function clearOp(res, access, sources, page, ref, body) {
   requireSome(wanted, rowLimitOf(widget))
 
   const sheet = await verifyRows(sheetId, tab, wanted)
+  await guardRows(access, spaceOf(page), sheetId, tab, wanted.map((w) => w.row), sheet)
   const plan = clearPlan(widget, sheet.headers, {
     editable: access.editable?.[ref] || [],
     isAdmin: access.isAdmin,
@@ -804,6 +882,7 @@ async function copyOp(res, access, sources, page, ref, target, body, move) {
   requireSome(wanted, rowLimitOf(tableWidget(page, body, ref)))
 
   const sheet = await verifyRows(from.sheetId, from.tab, wanted)
+  await guardRows(access, spaceOf(page), from.sheetId, from.tab, wanted.map((w) => w.row), sheet)
   const byNumber = new Map(sheet.rows.map((r) => [r._row, r]))
 
   // Resolved against the grants on the TARGET, which is where the values

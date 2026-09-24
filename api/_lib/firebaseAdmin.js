@@ -97,7 +97,10 @@ export async function getAccess(uid, page) {
   // did has exactly the rights today that it had yesterday.
   const rowOps = accessDoc?.rowOps || {}
 
-  return { isAdmin, isActive, canView, editable, downloadable, rowOps }
+  // The profile itself rides along for row access by attribute -- see
+  // src/lib/rowAccess.js -- which needs the person's own values, and this
+  // is the read that already has them.
+  return { isAdmin, isActive, canView, editable, downloadable, rowOps, profile: userDoc }
 }
 
 /**

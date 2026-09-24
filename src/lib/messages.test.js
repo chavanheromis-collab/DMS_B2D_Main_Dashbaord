@@ -654,7 +654,7 @@ test('and somebody who may not send is offered nothing to send with', () => {
   assert.ok(chat.includes('onStart={maySend ? () => setStarting(true) : null}'))
   assert.ok(chat.includes('{onStart && ('))
   assert.ok(
-    chat.includes('{maySend ? ( <div className="border-t border-slate-100 p-2">'),
+    chat.includes('maySend ? ( <div className="border-t border-slate-100 p-2">'),
     'and no box at the foot of an open chat'
   )
 })

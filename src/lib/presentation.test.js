@@ -233,7 +233,10 @@ const readSrc = (p) =>
 
 test('the page hands the sidebar its own colour', () => {
   const dash = readSrc('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('surface={sidebarSurface(page?.background)}'))
+  // The ground on screen -- a page theme being tried brings its own, so the
+  // sidebar follows the preview rather than the saved page. See pageThemes.js.
+  assert.ok(dash.includes('surface={sidebarSurface(pageBackground)}'))
+  assert.ok(dash.includes('const pageBackground = lookDraft?.background ?? page?.background'))
   const shell = readSrc('src/components/AppShell.jsx')
   assert.ok(shell.includes('surface={surface}'))
 })

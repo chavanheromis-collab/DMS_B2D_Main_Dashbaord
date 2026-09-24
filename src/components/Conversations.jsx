@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bell,
   ArrowLeft,
   Check,
   ImagePlus,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   ALL,
+  ALERTS,
   clockOf,
   conversationsFor,
   dayKey,
@@ -271,7 +273,7 @@ function List({ rows, byId, seen, onOpen, onClose, onStart }) {
             <Avatar
               name={row.title}
               person={row.id}
-              icon={row.kind === 'all' ? Megaphone : row.kind === 'group' ? Users : undefined}
+              icon={row.kind === 'all' ? Megaphone : row.kind === 'alerts' ? Bell : row.kind === 'group' ? Users : undefined}
               // A dot only on a chat with ONE other person. On a group it
               // would have to mean "someone" or "everyone", and either
               // reading is wrong half the time -- the group's own header
@@ -422,7 +424,7 @@ function Chat({ id, messages, uid, byId, seen, maySend, defaultTone, onDefaultTo
           name={title}
           person={id}
           size={32}
-          icon={id === ALL ? Megaphone : id.includes('|') ? Users : undefined}
+          icon={id === ALL ? Megaphone : id === ALERTS ? Bell : id.includes('|') ? Users : undefined}
           presence={kindOf(id) === 'direct' ? seen?.(id) : null}
         />
         <div className="min-w-0 flex-1">
@@ -505,7 +507,11 @@ function Chat({ id, messages, uid, byId, seen, maySend, defaultTone, onDefaultTo
 
       {zoomed && <Lightbox image={zoomed} onClose={() => setZoomed(null)} />}
 
-      {maySend ? (
+      {id === ALERTS ? (
+        <p className="border-t border-slate-100 px-3 py-3 text-center text-[11px] text-slate-400">
+          Sent automatically when a number crosses its line. An admin sets these up under Alerts.
+        </p>
+      ) : maySend ? (
         <div className="border-t border-slate-100 p-2">
           {/* What you are asking of them, always on screen. Folded away it
               was a setting nobody knew was there -- and the difference

@@ -15,6 +15,7 @@ import {
   Redo2,
   RefreshCw,
   RotateCcw,
+  Smartphone,
   StickyNote,
   Undo2,
   X,
@@ -30,8 +31,10 @@ import {
 } from '../lib/spaces'
 import { filterPagesFor } from '../lib/membership'
 import { writeListMerged } from '../lib/pageSave'
+import { applyPageTheme, lookClass, lookOf, lookVars, pageThemeOf, styleWithLook, withLookPalette } from '../lib/pageThemes'
 import { remember } from '../lib/stableList'
 import { useStableList } from '../hooks/useStableList'
+import { useUsageTracker } from '../hooks/useUsageTracker'
 import StickyNotes from '../components/StickyNotes.jsx'
 import { NotesLayerProvider } from '../context/NotesLayer.jsx'
 import { newNote } from '../lib/stickyNotes'
@@ -100,7 +103,7 @@ import {
 } from '../lib/widgetNest'
 import { applyComputed, computedFor, computedHeaders } from '../lib/computed'
 import { useNamedFilters } from '../hooks/useNamedFilters'
-import { blendIsReady, blendRows, blendedHeaders, describeBlend } from '../lib/blend'
+import { blendIsReady, blendRows, blendedHeaders } from '../lib/blend'
 import { flowBlendRefs, mapFlowBlendRefs } from '../lib/flow'
 import { normalizeKey } from '../lib/dataUtils'
 import { canViewPage, canvasFor, canvasLabelFor, emptyPage, newPageId, sidebarPages, visibleWidgetsFor } from '../lib/workspace'
@@ -309,7 +312,17 @@ export default function Dashboard() {
   // immediately, though -- looking at it is the only way to judge it.
   const [designDraft, setDesignDraft] = useState(null)
   const [themeDraft, setThemeDraft] = useState(null)
+  // The page THEME being tried in the design panel: which one, whether it
+  // covers every widget, the tweaks on top, and the ground it brings. Drawn
+  // at once, saved with the rest of the design. See lib/pageThemes.js.
+  const [lookDraft, setLookDraft] = useState(null)
   const [designing, setDesigning] = useState(false)
+  // The page drawn at a phone's width, for an admin to see -- and set --
+  // how it reads on one. Nothing is saved by looking.
+  const [phonePreview, setPhonePreview] = useState(false)
+  // The element the widgets are drawn in, for the usage record: a click
+  // or a scroll is traced back to its widget from here.
+  const usageRootRef = useRef(null)
 
   // What each widget currently measures, so the size boxes can show the
   // number a widget IS rather than an empty box.
@@ -406,7 +419,43 @@ export default function Dashboard() {
     [designDraft, page?.design]
   )
   const pageTheme = themeDraft ?? page?.theme ?? ''
-  const designDirty = designDraft !== null || themeDraft !== null
+  const designDirty = designDraft !== null || themeDraft !== null || lookDraft !== null
+
+  // The page's theme as it stands -- the draft while one is being tried.
+  const lookState = useMemo(
+    () => ({
+      pageTheme: lookDraft ? lookDraft.pageTheme : page?.pageTheme || '',
+      themeForce: lookDraft ? lookDraft.themeForce : page?.themeForce === true,
+      themeTweaks: lookDraft ? lookDraft.themeTweaks : page?.themeTweaks || null,
+    }),
+    [lookDraft, page?.pageTheme, page?.themeForce, page?.themeTweaks]
+  )
+  const look = useMemo(() => lookOf(lookState), [lookState])
+  // The ground on screen: the one a theme being tried brings, else the page's.
+  const pageBackground = lookDraft?.background ?? page?.background
+
+  /** Try a theme: its ground and its surface, with the page's own tweaks cleared. */
+  function tryTheme(value) {
+    const theme = pageThemeOf(value)
+    if (!theme) {
+      setLookDraft({ pageTheme: '', themeForce: lookState.themeForce, themeTweaks: null, background: page?.background })
+      return
+    }
+    const applied = applyPageTheme(theme, { design })
+    setDesignDraft(applied.design)
+    setLookDraft({ pageTheme: value, themeForce: lookState.themeForce, themeTweaks: null, background: applied.background })
+  }
+
+  /** Change the tweaks, or the every-widget switch, keeping the theme. */
+  function tweakLook(patch) {
+    setLookDraft({
+      pageTheme: lookState.pageTheme,
+      themeForce: lookState.themeForce,
+      themeTweaks: lookState.themeTweaks,
+      background: pageBackground,
+      ...patch,
+    })
+  }
 
   /**
    * The rows this person is allowed to see on this page at all.
@@ -830,9 +879,20 @@ export default function Dashboard() {
 
   // The layout, rewritten so every `tab` / `secondaryTab` holds a label.
   // From here down, nothing knows refs exist.
+  // The page theme's chart colours go in HERE, on the copy that is drawn --
+  // never on the widgets as stored, so an editor opened on a widget shows
+  // its own palette, not the page's, and saving it does not quietly write
+  // the theme into it. Unchanged widgets stay the same objects.
   const viewFresh = useMemo(
-    () => mapTabFields({ widgets: allowedWidgets, controls: pageControls }, labelFor),
-    [allowedWidgets, pageControls, labelFor]
+    () =>
+      mapTabFields(
+        {
+          widgets: look ? allowedWidgets.map((w) => withLookPalette(w, look, lookState.themeForce)) : allowedWidgets,
+          controls: pageControls,
+        },
+        labelFor
+      ),
+    [allowedWidgets, pageControls, labelFor, look, lookState.themeForce]
   )
   // Relabelling copies every widget; unchanged ones are handed back as the
   // objects they already were, for the same reason as above.
@@ -1208,11 +1268,26 @@ export default function Dashboard() {
     try {
       await setDoc(
         doc(db, 'dashboards', page.id),
-        stripUndefined({ design, ...(themeDraft === null ? {} : { theme: themeDraft }) }),
+        stripUndefined({
+          design,
+          ...(themeDraft === null ? {} : { theme: themeDraft }),
+          // A theme writes its choice and the ground it brought. Written
+          // as values -- never left out -- because this is a merge, and a
+          // merge that is not told about a field keeps the old one.
+          ...(lookDraft === null
+            ? {}
+            : {
+                pageTheme: lookDraft.pageTheme || '',
+                themeForce: lookDraft.themeForce === true,
+                themeTweaks: lookDraft.themeTweaks || null,
+                background: lookDraft.background || null,
+              }),
+        }),
         { merge: true }
       )
       setDesignDraft(null)
       setThemeDraft(null)
+      setLookDraft(null)
     } finally {
       setSavingLayout(false)
     }
@@ -2191,6 +2266,28 @@ export default function Dashboard() {
           <Palette size={15} />
         </button>
       )}
+      {isAdmin && (
+        <button
+          onClick={() => {
+            setPhonePreview((v) => !v)
+            // The phone settings live on the arrange pills.
+            if (!phonePreview) setArranging(true)
+          }}
+          className={`hidden rounded-lg border p-2 transition-colors sm:block ${
+            phonePreview
+              ? 'border-sky-300 bg-sky-50 text-sky-600'
+              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+          }`}
+          title={
+            phonePreview
+              ? 'Back to the full page'
+              : 'See this page as a phone shows it — and choose what to hide, move or resize there'
+          }
+          aria-pressed={phonePreview}
+        >
+          <Smartphone size={15} />
+        </button>
+      )}
       {isAdmin && allowedWidgets.length > 1 && (
         <button
           onClick={() => setArranging((a) => !a)}
@@ -2241,11 +2338,29 @@ export default function Dashboard() {
     [pageControls, effectiveValues, effectiveButtonIds, crossFilters]
   )
 
-  const bgLayers = backgroundLayers(page?.background)
+  // Who opened this page, for how long, and which widgets they used -- for
+  // the admin's Usage report. Not while a page is being edited, arranged,
+  // designed or previewed: working on a page is not reading it.
+  useUsageTracker({
+    pageId: page?.id,
+    space: spaceId,
+    enabled: !editing && !arranging && !designing && !phonePreview,
+    rootRef: usageRootRef,
+    widgetIds: view.widgets.map((w) => w.id).join(','),
+  })
+
+  /** One widget's phone settings, saved -- only when something changed. */
+  const setPhone = (widgetId, patch) => {
+    const current = view.widgets.find((w) => w.id === widgetId)
+    if (!current || Object.entries(patch).every(([k, v]) => (current[k] ?? null) === (v ?? null))) return
+    writeWidgets(atLevel((list) => list.map((w) => (w.id === widgetId ? { ...w, ...patch } : w))))
+  }
+
+  const bgLayers = backgroundLayers(pageBackground)
   // Chrome that sits directly on the backdrop -- the heading, the tab strip,
   // the arrange bar -- inverts with it. Widget cards keep their own light
   // surface and are deliberately unaffected.
-  const lightText = usesLightText(page?.background)
+  const lightText = usesLightText(pageBackground)
 
   // The widgets themselves, built once and handed to whichever layout
   // is drawing them -- so switching between the two cannot possibly
@@ -2338,7 +2453,11 @@ export default function Dashboard() {
                 // admin can always take the data they administer.
                 const canExport = isAdmin || widget.allowExport !== false
                 // The page's look, unless this widget states its own.
-                const themed = withPageTheme(widget.style, pageTheme)
+                // Under a page theme, the theme's look -- filling in what
+                // the widget did not set, or all of it with "every widget".
+                const themed = look
+                  ? styleWithLook(widget.style, look, lookState.themeForce)
+                  : withPageTheme(widget.style, pageTheme)
 
                 // A widget the admin sized has to fill that size, not sit
                 // in the top of it: growing the card and leaving a 260px
@@ -2410,6 +2529,11 @@ export default function Dashboard() {
                   // Whether it holds its place while the page scrolls. The
                   // canvas is what draws it, so the canvas has to be told.
                   pinned: widget.pinned,
+                  // How it reads on a phone. See `phoneLayout`.
+                  phoneHide: widget.phoneHide,
+                  phoneOrder: widget.phoneOrder,
+                  phoneHeight: widget.phoneHeight,
+                  phoneFull: widget.phoneFull,
                   // Only used until a widget has a rectangle of its own: a
                   // better first guess than a flat default, so a page being
                   // placed for the first time is roughly right immediately.
@@ -2520,6 +2644,13 @@ export default function Dashboard() {
                           rect={rects[widget.id]}
                           onRect={(part) => setRect(widget.id, part)}
                           pinned={widget.pinned === true}
+                          phone={{
+                            hide: widget.phoneHide === true,
+                            order: widget.phoneOrder ?? '',
+                            height: widget.phoneHeight || '',
+                            full: widget.phoneFull === true,
+                          }}
+                          onPhone={isAdmin ? (patch) => setPhone(widget.id, patch) : undefined}
                           onPinned={
                             isAdmin
                               ? (on) =>
@@ -2840,14 +2971,6 @@ export default function Dashboard() {
                           />
                         )}
 
-                        {/* Where the extra columns on a blended widget came
-                            from, stated on the card itself so nobody has to
-                            open the admin panel to find out. */}
-                        {blendIsReady(widget.blend) && (
-                          <p className="mt-1 px-1 text-[10px] text-slate-400">
-                            🔗 {describeBlend(widget.blend, labelFor)}
-                          </p>
-                        )}
                       </ErrorBoundary>
                     </div>
                   ),
@@ -2982,7 +3105,7 @@ export default function Dashboard() {
       <AppShell
         // The sidebar takes the page's own colour, so a navy dashboard is
         // not a navy canvas beside a white panel -- see lib/pageBackground.js.
-        surface={sidebarSurface(page?.background)}
+        surface={sidebarSurface(pageBackground)}
         spaces={allowedSpaces}
         spaceId={spaceId}
         pages={visiblePages}
@@ -3021,12 +3144,16 @@ export default function Dashboard() {
         data-page-canvas
         className={`page-canvas relative z-[1] min-h-screen space-y-3 p-3 md:p-4 ${
           lightText ? 'page-invert' : ''
-        } ${designClass(design)}`}
+        } ${designClass(design)} ${lookClass(look)}`}
         // The whole design, as custom properties. `.card` already reads
         // `--card-*` (see index.css), so a page-wide surface is one
         // declaration on this element and no widget learns anything new.
         style={{
           ...designVars(design),
+          // The page theme's surface palette -- read by the rules in
+          // index.css that turn the page's own whites and greys, inside
+          // every widget and around them. See lib/pageThemes.js.
+          ...lookVars(look),
           ...(design.maxWidth > 0 ? { maxWidth: design.maxWidth, marginInline: 'auto' } : null),
         }}
       >
@@ -3351,16 +3478,35 @@ export default function Dashboard() {
               </div>
             )}
 
-            <WidgetCanvas
-              items={widgetItems}
-              gapX={design.gapX}
-              gapY={design.gapY}
-              // Dragging IS how you arrange, so it is on for the whole of
-              // arrange mode. There is nothing else it could be.
-              free={isAdmin && arranging}
-              onLayout={saveLayout}
-              onMeasure={noteSize}
-            />
+            {/* The phone preview is the real page in a phone-sized frame:
+                the canvas measures its width, finds a phone's, and lays
+                itself out exactly as a phone would -- so what is seen here
+                cannot drift from what a phone draws. */}
+            {phonePreview && (
+              <p className="no-print mb-2 text-center text-[11px] text-sky-700">
+                Phone preview · press a widget&apos;s number pill to hide, move or resize it on phones
+              </p>
+            )}
+            <div
+              ref={usageRootRef}
+              className={
+                phonePreview
+                  ? 'phone-frame mx-auto max-w-full overflow-hidden rounded-[32px] border-[8px] border-slate-800 bg-slate-50 p-2 shadow-2xl'
+                  : undefined
+              }
+              style={phonePreview ? { width: 406 } : undefined}
+            >
+              <WidgetCanvas
+                items={widgetItems}
+                gapX={design.gapX}
+                gapY={design.gapY}
+                // Dragging IS how you arrange, so it is on for the whole of
+                // arrange mode. There is nothing else it could be.
+                free={isAdmin && arranging}
+                onLayout={saveLayout}
+                onMeasure={noteSize}
+              />
+            </div>
 
             {/* An empty inside is an admin who has just opened one. Nobody
                 else can get here: a reader is only offered widgets that
@@ -3443,13 +3589,16 @@ export default function Dashboard() {
                 // is a chart nobody can see. Its own drawn height, so what
                 // the form is changing looks like what the page will draw.
                 <div
-                  className={`page-canvas ${designClass(design)}`}
-                  style={{ ...designVars(design), height: previewHeight(editTarget, view.widgets) }}
+                  className={`page-canvas ${designClass(design)} ${lookClass(look)}`}
+                  style={{ ...designVars(design), ...lookVars(look), height: previewHeight(editTarget, view.widgets) }}
                 >
                   {editedItem?.content}
                 </div>
               ) : (
-                <div className={`page-canvas space-y-3 ${designClass(design)}`} style={designVars(design)}>
+                <div
+                  className={`page-canvas space-y-3 ${designClass(design)} ${lookClass(look)}`}
+                  style={{ ...designVars(design), ...lookVars(look) }}
+                >
                   {controlBar}
                   <WidgetCanvas items={widgetItems} gapX={design.gapX} gapY={design.gapY} />
                 </div>
@@ -3528,6 +3677,9 @@ export default function Dashboard() {
         <PageDesignPanel
           design={design}
           theme={pageTheme}
+          look={lookState}
+          onTryTheme={tryTheme}
+          onTweakLook={tweakLook}
           dirty={designDirty}
           saving={savingLayout}
           onChange={setDesignDraft}
@@ -3540,6 +3692,7 @@ export default function Dashboard() {
             // looks wrong for no visible reason.
             setDesignDraft(null)
             setThemeDraft(null)
+            setLookDraft(null)
           }}
         />
       )}

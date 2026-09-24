@@ -94,3 +94,10 @@ test('a Pivot reads no condition field of its own besides rowConditions, so this
   // upstream in Dashboard.jsx, blend included.
   assert.ok(body.includes('const source = widget.ignoreFilters ? unfilteredRows : rows'))
 })
+
+test('a blended widget draws no caption line under its card', () => {
+  // Asked for: the "🔗 blended with..." line below the widget is gone. The
+  // blend is still described in the admin panel, where it is edited.
+  const dash = read('pages/Dashboard.jsx')
+  assert.equal(dash.includes('describeBlend('), false)
+})

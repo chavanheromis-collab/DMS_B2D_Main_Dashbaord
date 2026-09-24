@@ -1133,7 +1133,17 @@ function PivotTree({ tree, widget, measures, color, onDrill }) {
                         <span
                           aria-hidden
                           className="pointer-events-none absolute inset-y-0.5 right-0 rounded-l"
-                          style={{ width: `${Math.max(2, (v / max) * 100)}%`, backgroundColor: `${color}1F` }}
+                          // A soft wash of the widget's colour, deeper at
+                          // the number and fading away from it, with a thin
+                          // full-strength edge where the bar ends. A flat
+                          // 12% tint was too faint to carry a colour at all
+                          // -- a page theme's gold and its navy looked the
+                          // same -- and a solid bar would bury the number.
+                          style={{
+                            width: `${Math.max(2, (v / max) * 100)}%`,
+                            background: `linear-gradient(to left, ${color}40, ${color}14)`,
+                            boxShadow: `inset 2px 0 0 ${color}`,
+                          }}
                         />
                       )}
                       <span className="relative">{formatNumber(v, m.format || widget.format, m.aggregation || widget.aggregation)}</span>

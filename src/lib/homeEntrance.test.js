@@ -194,7 +194,10 @@ test('the sheen sweeps through the ink, so a pale name is not invisible', () => 
   )
 
   const intro = src('src/components/ChooserIntro.jsx')
-  assert.ok(intro.includes("style={{ color: accent.ink }}"), 'and the wordmark takes its colour from the palette')
+  // The palette's ink by default; an admin's own colour only when set --
+  // and then through the sheen's ink, which is what paints the letters.
+  assert.ok(intro.includes('color: accent.ink,'), 'and the wordmark takes its colour from the palette')
+  assert.ok(intro.includes("style={brandColor ? { '--home-ink': brandColor } : undefined}"))
 })
 
 test('an accent nobody has heard of falls back rather than drawing nothing', () => {

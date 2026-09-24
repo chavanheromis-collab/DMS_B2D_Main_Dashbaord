@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Layout, Palette, RotateCcw, SquareStack, Type, X } from 'lucide-react'
+import { Check, Layout, Palette, RotateCcw, Sparkles, SquareStack, Type, X } from 'lucide-react'
+import { DENSITIES, PAGE_THEMES, RADIUS_RANGE, THEME_FONTS, THEME_MOODS, pageThemeOf, themeTweaks } from '../lib/pageThemes'
 import {
   DEFAULT_DESIGN,
   GAP_MAX,
@@ -40,13 +41,31 @@ const SWATCHES = [
   { label: 'Slate', value: '#EEF2F7' },
 ]
 
-export default function PageDesignPanel({ design, theme, onChange, onThemeChange, onSave, onClose, saving, dirty }) {
+export default function PageDesignPanel({
+  design,
+  theme,
+  onChange,
+  onThemeChange,
+  onSave,
+  onClose,
+  saving,
+  dirty,
+  // The page theme: what is chosen, and the two ways to change it. See
+  // lib/pageThemes.js.
+  look = null,
+  onTryTheme = null,
+  onTweakLook = null,
+}) {
   const d = clampDesign(design)
-  const [tab, setTab] = useState('layout')
+  // The theme first: it is the one-press answer, and every other tab is for
+  // adjusting what it set.
+  const [tab, setTab] = useState(onTryTheme ? 'theme' : 'layout')
   const set = (patch) => onChange({ ...d, ...patch })
 
   return (
-    <div className="page-chrome fixed bottom-3 right-3 z-50 w-[19rem] rounded-2xl border border-slate-200 bg-white/97 shadow-2xl backdrop-blur">
+    // theme-exempt: the panel that CHANGES the theme must not be dressed in
+    // it -- a gold-on-black editor is unreadable in all the wrong places.
+    <div className="theme-exempt page-chrome fixed bottom-3 right-3 z-50 w-[19rem] rounded-2xl border border-slate-200 bg-white/97 shadow-2xl backdrop-blur">
       <div className="flex items-center gap-1 border-b border-slate-100 px-2 py-1.5">
         <Palette size={13} className="text-indigo-500" />
         <span className="text-xs font-semibold text-slate-700">Design this page</span>
@@ -58,6 +77,7 @@ export default function PageDesignPanel({ design, theme, onChange, onThemeChange
 
       <div className="flex gap-1 px-2 pt-2">
         {[
+          ...(onTryTheme ? [{ key: 'theme', label: 'Theme', icon: Sparkles }] : []),
           { key: 'layout', label: 'Layout', icon: Layout },
           { key: 'surface', label: 'Cards', icon: SquareStack },
           { key: 'text', label: 'Text', icon: Type },
@@ -75,6 +95,10 @@ export default function PageDesignPanel({ design, theme, onChange, onThemeChange
       </div>
 
       <div className="max-h-[54vh] space-y-2.5 overflow-y-auto p-2.5">
+        {tab === 'theme' && onTryTheme && (
+          <ThemeTab look={look} onTry={onTryTheme} onTweak={onTweakLook} design={d} setDesign={set} />
+        )}
+
         {tab === 'layout' && (
           <>
             <p className="rounded-lg bg-slate-50 px-2 py-1.5 text-[10px] leading-relaxed text-slate-500">
@@ -313,5 +337,175 @@ function Slider({ label, hint, value, min, max, step = 1, unit = '', onChange, o
         aria-label={label}
       />
     </div>
+  )
+}
+
+/**
+ * The page's theme: finished looks -- a light one in every colour among them --
+ * and a few things to adjust on top.
+ *
+ * SIMPLE first -- a press on a card and the whole page turns, the ground,
+ * every card, the type and the chart colours, while this panel stays open
+ * to try the next. Nothing is written until Save.
+ *
+ * FINE-TUNE is folded away until a theme is chosen, and holds only the
+ * decisions a business actually wants to make on top of one: its own
+ * accent, its typeface, how round the corners are, how dense the page is,
+ * and whether hand-styled widgets keep their own look.
+ */
+function ThemeTab({ look, onTry, onTweak, design, setDesign }) {
+  const current = pageThemeOf(look?.pageTheme)
+  const t = themeTweaks(look?.themeTweaks)
+  const tweak = (patch) => onTweak?.({ themeTweaks: { ...t, ...patch } })
+  const gap = design.gapX
+  return (
+    <>
+      <p className="text-[10px] leading-relaxed text-slate-500">
+        One press turns the whole page — the ground, every card, the type and the chart colours.
+      </p>
+
+      {THEME_MOODS.map((mood) => (
+        <div key={mood}>
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{mood}</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {PAGE_THEMES.filter((th) => th.mood === mood).map((th) => {
+              const on = current?.value === th.value
+              const [ground, card, accent] = th.swatch
+              return (
+                <button
+                  key={th.value}
+                  onClick={() => onTry(th.value)}
+                  title={th.hint}
+                  aria-pressed={on}
+                  className={`overflow-hidden rounded-lg border text-left transition-all ${
+                    on ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  {/* The page, small: its ground, two of its cards, a chart
+                      bar in its accent -- the choice is made by looking. */}
+                  <span className="relative flex h-12 items-end gap-1 p-1.5" style={{ background: `linear-gradient(160deg, ${ground}, ${th.background.gradientTo})` }}>
+                    <span className="flex h-full flex-1 items-end rounded-[4px] p-1" style={{ background: card }}>
+                      <span className="h-2/3 w-1.5 rounded-sm" style={{ background: accent }} />
+                      <span className="ml-0.5 h-1/3 w-1.5 rounded-sm" style={{ background: th.palette[1] }} />
+                      <span className="ml-0.5 h-1/2 w-1.5 rounded-sm" style={{ background: th.palette[2] }} />
+                    </span>
+                    <span className="h-3/4 w-1/3 rounded-[4px]" style={{ background: card }} />
+                    {on && (
+                      <span className="absolute right-1 top-1 rounded-full bg-indigo-600 p-0.5 text-white">
+                        <Check size={9} />
+                      </span>
+                    )}
+                  </span>
+                  <span className="block truncate px-1.5 py-1 text-[10px] font-medium text-slate-600">{th.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+
+      <button
+        onClick={() => onTry('')}
+        disabled={!current}
+        className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50 disabled:opacity-40"
+      >
+        {current ? 'No theme — back to the page’s own look' : 'No theme chosen'}
+      </button>
+
+      {current && (
+        <details className="rounded-lg border border-slate-100 bg-slate-50/60 p-2" open>
+          <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Fine-tune {current.label}</summary>
+          <div className="mt-2 space-y-2">
+            <Row label="Accent" hint="Leads the chart colours too.">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={t.accent || current.style.accent || '#4F46E5'}
+                  onChange={(e) => tweak({ accent: e.target.value })}
+                  className="h-6 w-9 cursor-pointer rounded border border-slate-200"
+                  aria-label="Accent colour"
+                />
+                <button
+                  onClick={() => tweak({ accent: null })}
+                  disabled={!t.accent}
+                  className="text-[10px] text-slate-500 underline disabled:opacity-40"
+                >
+                  Theme’s own
+                </button>
+              </div>
+            </Row>
+
+            <Row label="Typeface">
+              <select
+                value={t.font || ''}
+                onChange={(e) => tweak({ font: e.target.value || null })}
+                className="w-full rounded border border-slate-200 px-1.5 py-1 text-[11px] text-slate-600"
+              >
+                <option value="">Theme’s own</option>
+                {THEME_FONTS.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </Row>
+
+            <Row label={`Corners${t.radius !== null ? ` — ${t.radius}px` : ''}`}>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="range"
+                  min={RADIUS_RANGE[0]}
+                  max={RADIUS_RANGE[1]}
+                  value={t.radius ?? current.style.radius ?? 14}
+                  onChange={(e) => tweak({ radius: Number(e.target.value) })}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600"
+                  aria-label="Corner roundness"
+                />
+                <button
+                  onClick={() => tweak({ radius: null })}
+                  disabled={t.radius === null}
+                  className="shrink-0 text-[10px] text-slate-500 underline disabled:opacity-40"
+                >
+                  Auto
+                </button>
+              </div>
+            </Row>
+
+            <Row label="Density">
+              <div className="inline-flex overflow-hidden rounded-lg border border-slate-200">
+                {DENSITIES.map((dn) => (
+                  <button
+                    key={dn.value}
+                    onClick={() => setDesign({ gapX: dn.gap, gapY: dn.gap })}
+                    aria-pressed={gap === dn.gap}
+                    className={`px-2 py-0.5 text-[10px] ${
+                      gap === dn.gap ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {dn.label}
+                  </button>
+                ))}
+              </div>
+            </Row>
+
+            <label className="flex cursor-pointer items-start gap-1.5 text-[11px] text-slate-600">
+              <input
+                type="checkbox"
+                checked={look?.themeForce === true}
+                onChange={(e) => onTweak?.({ themeForce: e.target.checked })}
+                className="mt-0.5"
+              />
+              <span>
+                <strong>Apply to every widget</strong>
+                <span className="block text-[10px] text-slate-400">
+                  Off: a widget you styled by hand keeps its own look. On: the whole page wears the theme, no
+                  exceptions — switch it off again and their own looks come back.
+                </span>
+              </span>
+            </label>
+          </div>
+        </details>
+      )}
+    </>
   )
 }

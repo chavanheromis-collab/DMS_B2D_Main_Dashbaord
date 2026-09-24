@@ -24,6 +24,9 @@ import ControlsPanel from './admin/ControlsPanel.jsx'
 import UsersPanel from './admin/UsersPanel.jsx'
 import EntrancePanel from './admin/EntrancePanel.jsx'
 import SpacesPanel from './admin/SpacesPanel.jsx'
+import RowAccessPanel from './admin/RowAccessPanel.jsx'
+import AlertsPanel from './admin/AlertsPanel.jsx'
+import UsagePanel from './admin/UsagePanel.jsx'
 
 const SECTIONS = [
   // First, because everything under it belongs to whichever dashboard is
@@ -36,6 +39,10 @@ const SECTIONS = [
   // lib/pageControls.js for why that split was a modelling accident.
   { key: 'controls', label: '🎛️ Controls', scope: 'page' },
   { key: 'users', label: '👥 Users & Access', scope: 'workspace' },
+  // Which ROWS each person sees, set once per person -- see lib/rowAccess.js.
+  { key: 'rowaccess', label: '🔐 Row Access', scope: 'workspace' },
+  { key: 'alerts', label: '🔔 Alerts', scope: 'workspace' },
+  { key: 'usage', label: '📈 Usage', scope: 'workspace' },
   { key: 'entrance', label: '✨ Entrance', scope: 'workspace' },
 ]
 
@@ -420,6 +427,10 @@ export default function Admin() {
           {section === 'users' && (
             <UsersPanel pages={pages} allPages={allPages} tabHeaders={tabHeaders} labelFor={labelFor} />
           )}
+
+          {section === 'rowaccess' && <RowAccessPanel />}
+          {section === 'alerts' && <AlertsPanel />}
+          {section === 'usage' && <UsagePanel pages={pages} />}
 
           {section === 'spaces' && <SpacesPanel pages={allPages} sources={allSources} />}
           {section === 'entrance' && <EntrancePanel />}

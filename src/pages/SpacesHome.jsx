@@ -200,7 +200,12 @@ export default function SpacesHome() {
     chooseSpace(id)
     const first = firstPageOf(id)
     if (first) {
-      navigate(`/d/${first.id}`, { replace: true })
+      // `entrance` asks for THIS dashboard's entrance to play on the way in.
+      // Picking a dashboard is arriving at it -- even when an entrance has
+      // already played earlier in this load, which is exactly when it did
+      // not: after a quick refresh, or after coming back out to the tiles
+      // from the sidebar. See useSplash in SplashScreen.jsx.
+      navigate(`/d/${first.id}`, { replace: true, state: { entrance: true } })
       return
     }
     // A dashboard with nothing in it yet is still worth opening -- the

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { AlertCircle, BookOpen, Calculator, Check, Plus, Trash2 } from 'lucide-react'
 import { compileComputed, newComputedId, previewComputed, unknownFilterNames } from '../../lib/computed'
 import { aggregateKeys, functionHelp, parseFormula } from '../../lib/formula'
+import FormulaSuggestBox from './FormulaSuggestBox.jsx'
 import { filterOptionsIn, filterWidgetOptions, installedFilters, missingColumns, namedFilterByRef } from '../../lib/namedFilters'
 import { makeRef } from '../../lib/refs'
 import { Select, TextInput, useWorkspaceCtx } from './ui.jsx'
@@ -219,11 +220,19 @@ export default function ComputedColumns({ tabs, tabHeaders, computed, sampleRows
                     className="w-44"
                   />
                   <span className="text-[10px] text-slate-400">=</span>
-                  <TextInput
+                  {/* Suggests the next word as it is typed -- the tab's
+                      columns after "[", functions and columns on a word,
+                      and the parts of the function being written. Other
+                      calculated columns are offered too: one may build on
+                      another. See FormulaSuggestBox. */}
+                  <FormulaSuggestBox
                     value={def.formula}
                     onChange={(v) => update(def.id, { formula: v })}
+                    columns={[...headers, ...defs.filter((d) => d.id !== def.id && d.name).map((d) => d.name)]}
+                    aggregates
                     placeholder="[Sale] - [Cost]"
                     className="min-w-[220px] flex-1"
+                    ariaLabel={`Formula for ${def.name || 'this column'}`}
                   />
                   {!error && def.formula && <Check size={13} className="shrink-0 text-emerald-500" />}
                   <button onClick={() => remove(def.id)} className="shrink-0 text-slate-300 hover:text-rose-500" title="Remove">

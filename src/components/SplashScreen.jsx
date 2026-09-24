@@ -5,6 +5,9 @@ import { ENTRANCE_WAIT_MS, entranceIsKnown, entranceIsSettled } from '../lib/ent
 import { celebrates, celebrationFor } from '../lib/celebrate'
 import Celebration from './Celebration.jsx'
 import { useImageFallback } from '../hooks/useImageFallback'
+import EntranceBackground from './EntranceBackground.jsx'
+import { showsGlow } from '../lib/entranceBackground'
+import { loadEntranceFonts, textStyleFor } from '../lib/entranceText'
 
 export const BRAND_NAME = import.meta.env?.VITE_BRAND_NAME || 'Chavan Udyog Samuh'
 export const BRAND_TAGLINE = import.meta.env?.VITE_BRAND_TAGLINE || 'Business Intelligence Dashboard'
@@ -25,6 +28,11 @@ export const BRAND_TAGLINE = import.meta.env?.VITE_BRAND_TAGLINE || 'Business In
  */
 let dismissedThisLoad = false
 
+// Arrivals that have already had their entrance, by history entry. So
+// pressing Back onto the page a dashboard was entered on does not play it
+// a second time -- the entry is the same one, and it has had its turn.
+const replayed = new Set()
+
 function prefersReducedMotion() {
   try {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -41,7 +49,7 @@ function prefersReducedMotion() {
  * Escapable three ways (click, any key, and a timer) because the one thing
  * worse than no intro is one a user can't get past.
  */
-export function useSplash(hold = false) {
+export function useSplash(hold = false, replay = null) {
   const [show, setShow] = useState(() => {
     // Reduced motion skips it entirely: this animation is large, moving and
     // purely decorative, so the honest response to "I don't want motion" is
@@ -64,10 +72,18 @@ export function useSplash(hold = false) {
    * paints, so the dashboard underneath is never on screen for a frame
    * before the entrance covers it.
    */
+  //
+  // `replay` is a navigation that ASKED for the entrance -- a dashboard just
+  // picked on the tiles. That is arriving, so it plays even if an entrance
+  // already played earlier in this load; the once-per-load rule is about
+  // moving between pages, not about walking into a dashboard.
   useLayoutEffect(() => {
-    if (hold || dismissedThisLoad || prefersReducedMotion()) return
+    if (hold || prefersReducedMotion()) return
+    const asked = replay !== null && !replayed.has(replay)
+    if (dismissedThisLoad && !asked) return
+    if (asked) replayed.add(replay)
     setShow(true)
-  }, [hold])
+  }, [hold, replay])
 
   const dismiss = useCallback(() => {
     dismissedThisLoad = true
@@ -115,6 +131,15 @@ export default function SplashScreen({ onDone, entrance }) {
 
   const items = liveEntranceItems(entrance)
   const brand = resolveBrand(entrance, BRAND_NAME, BRAND_TAGLINE)
+  // How the admin styled each piece of text -- only what they set; the
+  // rest keeps this design. See lib/entranceText.js.
+  const brandText = textStyleFor(entrance, 'brand')
+  const taglineText = textStyleFor(entrance, 'tagline')
+  const itemTitleText = textStyleFor(entrance, 'itemTitle')
+  const itemSubText = textStyleFor(entrance, 'itemSub')
+  const hintText = textStyleFor(entrance, 'hint')
+  // A display face is fetched the moment it is known to be wanted.
+  useEffect(() => loadEntranceFonts(entrance), [entrance])
   const duration = entranceDuration(entrance, items.length)
   const theme = themeOf(entrance)
   const backdrop = backdropOf(entrance)
@@ -201,11 +226,21 @@ export default function SplashScreen({ onDone, entrance }) {
       aria-hidden={!ready}
       role="presentation"
     >
+      {/* The admin's picture, if there is one, under everything else --
+          toned by its own opacity, blur and veil. See
+          lib/entranceBackground.js. */}
+      <EntranceBackground source={entrance} ground={theme.bg} />
+
       {/* Slow drifting colour fields, well below the text in contrast so the
-          wordmark stays the thing your eye lands on. */}
-      <div className="splash-orb splash-orb-a" />
-      <div className="splash-orb splash-orb-b" />
-      <div className="splash-grid" />
+          wordmark stays the thing your eye lands on. Left off over a
+          picture when the admin asked for the picture alone. */}
+      {showsGlow(entrance) && (
+        <>
+          <div className="splash-orb splash-orb-a" />
+          <div className="splash-orb splash-orb-b" />
+          <div className="splash-grid" />
+        </>
+      )}
 
       {/* Held until the entrance is actually on screen: paper thrown behind
           a hidden splash is paper nobody sees. */}
@@ -308,7 +343,7 @@ export default function SplashScreen({ onDone, entrance }) {
             space, or the wordmark collapses into one run of letters. */}
         <h1
           className="splash-title text-3xl font-bold tracking-tight sm:text-5xl"
-          style={{ color: 'var(--splash-title)' }}
+          style={{ color: 'var(--splash-title)', ...brandText }}
         >
           {letters.map((ch, i) => (
             <span
@@ -323,7 +358,7 @@ export default function SplashScreen({ onDone, entrance }) {
 
         <p
           className="splash-tagline mt-3 text-xs uppercase tracking-[0.32em] sm:text-sm"
-          style={{ animationDelay: `${260 + letters.length * 45}ms`, color: 'var(--splash-tagline)' }}
+          style={{ animationDelay: `${260 + letters.length * 45}ms`, color: 'var(--splash-tagline)', ...taglineText }}
         >
           {brand.tagline}
         </p>
@@ -363,14 +398,14 @@ export default function SplashScreen({ onDone, entrance }) {
                 <div className="min-w-0">
                   <p
                     className="text-sm font-semibold leading-snug"
-                    style={{ color: 'var(--splash-item-text)' }}
+                    style={{ color: 'var(--splash-item-text)', ...itemTitleText }}
                   >
                     {item.title}
                   </p>
                   {item.subtitle && (
                     <p
                       className="mt-0.5 text-[11px] leading-snug"
-                      style={{ color: 'var(--splash-item-sub)' }}
+                      style={{ color: 'var(--splash-item-sub)', ...itemSubText }}
                     >
                       {item.subtitle}
                     </p>
@@ -385,7 +420,7 @@ export default function SplashScreen({ onDone, entrance }) {
 
       <p
         className="splash-hint relative shrink-0 pb-7 text-center text-[11px] tracking-wide"
-        style={{ color: 'var(--splash-hint)' }}
+        style={{ color: 'var(--splash-hint)', ...hintText }}
       >
         click anywhere to continue
       </p>

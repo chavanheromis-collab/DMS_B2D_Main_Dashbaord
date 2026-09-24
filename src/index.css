@@ -1880,3 +1880,89 @@ aside.fixed.right-0 {
     inset: -5px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* An entrance's background picture, pushed in very slowly.            */
+/* Slow enough to read as a still that is alive, not as movement; and  */
+/* off entirely for anybody whose device asks for less motion.         */
+/* See components/EntranceBackground.jsx.                              */
+/* ------------------------------------------------------------------ */
+@keyframes entranceBgDrift {
+  from { scale: 1; }
+  to { scale: 1.08; }
+}
+.entrance-bg-drift {
+  animation: entranceBgDrift 18s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .entrance-bg-drift { animation: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Page themes: the whole page, not only the cards                     */
+/* ------------------------------------------------------------------ */
+/* A page theme (see lib/pageThemes.js) puts its surface palette on the
+   page root as --tp-*. The app's widgets and chrome hard-code Tailwind
+   whites, greys and indigos -- a table header, a KPI tile, the control
+   bar, the tab strip -- so without these rules a theme recoloured the card
+   and left white islands inside it. These map those classes onto the
+   theme, EVERYWHERE on the page.
+
+   Worked out per element, not through intermediate custom properties: a
+   custom property that mixes colours is computed where it is defined, so a
+   widget with its own background would inherit a raised tone mixed from
+   the PAGE's colours. Written out here, `--card-bg` / `--card-text` are
+   read at each element -- a hand-styled widget's insides follow that
+   widget, everyone else's follow the theme.
+
+   Semantic colours (rose for an error, emerald for success, amber for a
+   warning) are deliberately not listed: a theme must never hide what a
+   colour is FOR. The editing panels opt out with .theme-exempt.
+
+   `.theme-page.theme-page` is doubled for specificity, so these follow the
+   theme over the older dark-card and dark-page remaps, which they replace
+   on a themed page. */
+
+.theme-page.theme-page :where(.bg-white, .bg-white\/60, .bg-white\/70, .bg-white\/80, .bg-white\/90, .bg-white\/95, .bg-white\/97):not(:where(.theme-exempt, .theme-exempt *)) {
+  background-color: var(--card-bg, var(--tp-surface));
+}
+.theme-page.theme-page :where(.bg-slate-50, .bg-slate-50\/40, .bg-slate-50\/50, .bg-slate-50\/60, .bg-slate-50\/70, .bg-slate-50\/80, .bg-slate-100, .bg-slate-100\/60, .bg-slate-100\/70):not(:where(.theme-exempt, .theme-exempt *)) {
+  background-color: color-mix(in srgb, var(--card-text, var(--tp-ink)) 5%, var(--card-bg, var(--tp-surface)));
+}
+.theme-page.theme-page :where(.hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-slate-50\/60, .hover\:bg-slate-100\/70, .hover\:bg-white):hover:not(:where(.theme-exempt, .theme-exempt *)) {
+  background-color: color-mix(in srgb, var(--card-text, var(--tp-ink)) 8%, var(--card-bg, var(--tp-surface)));
+}
+.theme-page.theme-page :where(.border-slate-100, .border-slate-200, .border-slate-300, .border-slate-200\/70, .divide-slate-100 > *, .divide-slate-200 > *):not(:where(.theme-exempt, .theme-exempt *)) {
+  border-color: color-mix(in srgb, var(--card-text, var(--tp-ink)) 13%, transparent);
+}
+.theme-page.theme-page :where(.text-ink, .text-slate-900, .text-slate-800, .text-slate-700, .text-slate-600):not(:where(.theme-exempt, .theme-exempt *)) {
+  color: var(--card-text, var(--tp-ink));
+}
+.theme-page.theme-page :where(.text-slate-500, .text-slate-400, .text-slate-300):not(:where(.theme-exempt, .theme-exempt *)) {
+  color: var(--card-text-muted, var(--tp-muted));
+}
+
+/* The app's own indigo -- the active tab, a selected chip, a primary
+   button -- becomes the theme's accent, so nothing on a gold page is
+   suddenly blue. */
+.theme-page.theme-page :where(.bg-indigo-600, .bg-indigo-500):not(:where(.theme-exempt, .theme-exempt *)) {
+  background-color: var(--tp-accent);
+}
+.theme-page.theme-page :where(.text-indigo-500, .text-indigo-600, .text-indigo-700):not(:where(.theme-exempt, .theme-exempt *)) {
+  color: var(--tp-accent);
+}
+.theme-page.theme-page :where(.bg-indigo-50, .bg-indigo-50\/70, .bg-indigo-100):not(:where(.theme-exempt, .theme-exempt *)) {
+  background-color: color-mix(in srgb, var(--tp-accent) 12%, var(--card-bg, var(--tp-surface)));
+}
+.theme-page.theme-page :where(.border-indigo-100, .border-indigo-200, .border-indigo-300):not(:where(.theme-exempt, .theme-exempt *)) {
+  border-color: color-mix(in srgb, var(--tp-accent) 35%, transparent);
+}
+
+/* The page heading and anything written straight on the ground. */
+.theme-page.theme-page > :where(h1, h2, p) {
+  color: var(--tp-ink);
+}
+.theme-page.theme-dark .page-chrome :where(h1, h2) {
+  color: var(--tp-ink);
+}

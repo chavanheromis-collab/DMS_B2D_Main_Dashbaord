@@ -612,11 +612,25 @@ test('a reader with one dashboard keeps their place across a refresh', () => {
 
 test('the entrance waits while a dashboard is being chosen', () => {
   const splash = src('src/components/SplashScreen.jsx')
-  assert.ok(splash.includes('export function useSplash(hold = false) {'))
+  assert.ok(splash.includes('export function useSplash(hold = false, replay = null) {'))
   assert.ok(splash.includes('return !dismissedThisLoad && !hold'), 'held on the first render, not a frame later')
-  // ...and plays the moment the answer is in.
-  assert.ok(splash.includes('if (hold || dismissedThisLoad || prefersReducedMotion()) return'))
+  // ...and plays the moment the answer is in -- never while held.
+  assert.ok(splash.includes('if (hold || prefersReducedMotion()) return'))
   assert.ok(splash.includes('setShow(true)'))
+})
+
+test('picking a dashboard plays its entrance, even after one already played this load', () => {
+  // The bug: the entrance was once per LOAD, so after a quick refresh (which
+  // opens straight into a dashboard and plays its entrance) or a trip back
+  // to the tiles from the sidebar, picking a dashboard played nothing until
+  // the next refresh. Picking is arriving; moving between pages is not.
+  const home = src('src/pages/SpacesHome.jsx')
+  assert.ok(home.includes("navigate(`/d/${first.id}`, { replace: true, state: { entrance: true } })"))
+  const splash = src('src/components/SplashScreen.jsx')
+  assert.ok(splash.includes('const asked = replay !== null && !replayed.has(replay)'))
+  assert.ok(splash.includes('if (dismissedThisLoad && !asked) return'))
+  // Once per arrival: Back onto the same history entry does not replay it.
+  assert.ok(splash.includes('if (asked) replayed.add(replay)'))
 })
 
 test('the root is a waypoint, and never paints a dashboard nobody asked for', () => {
@@ -653,7 +667,7 @@ test('the entrance plays when a dashboard is open, and at no other time', () => 
   // bugs it let through.
   const app = src('src/App.jsx')
   assert.ok(app.includes("const inDashboard = pathname.startsWith('/d/') || pathname.startsWith('/admin')"))
-  assert.ok(app.includes('const splash = useSplash(!inDashboard)'))
+  assert.ok(app.includes("const splash = useSplash(!inDashboard, navState?.entrance === true ? navKey : null)"))
 })
 
 test('it never plays over the sign-in screen', () => {

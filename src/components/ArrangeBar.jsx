@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Paintbrush, Pencil, Pin, PinOff, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Copy, Paintbrush, Pencil, Pin, PinOff, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react'
 import WidgetPaint from './WidgetPaint.jsx'
 import { hasChartText } from '../lib/typography'
+import { PHONE_HEIGHTS } from '../lib/freeLayout'
 
 /**
  * A panel that floats ABOVE every widget on the page, wherever it is opened.
@@ -152,6 +153,11 @@ export default function ArrangeBar({
   // a layout behaviour, not a look, so it belongs beside the numbers.
   pinned = false,
   onPinned,
+  // How it behaves on a phone -- `{ hide, order, height, full }` -- offered
+  // while the page is drawn as a phone (the phone preview, or a real one),
+  // which is the only place the answer can be seen. See `phoneLayout`.
+  phone = null,
+  onPhone,
   widgetType,
   style,
   measured,
@@ -222,6 +228,11 @@ export default function ArrangeBar({
           {Math.round(rect?.x ?? 0)}, {Math.round(rect?.y ?? 0)}
         </span>
         {pinned && <Pin size={9} className="shrink-0 text-indigo-500" />}
+        {phone?.hide && (
+          <span className="rounded bg-rose-50 px-1 text-[9px] font-semibold text-rose-600" title="Left off phones">
+            no phone
+          </span>
+        )}
         {w && h ? (
           <span className="opacity-70">
             {Math.round(w)}×{Math.round(h)}
@@ -296,6 +307,46 @@ export default function ArrangeBar({
           title={`How tall ${title} is`}
         />
       </Group>
+
+      {/* On a phone. Only while the page is drawn as one, because that is
+          the only place the answer shows: "hide on phones" pressed while
+          looking at the desktop layout would appear to do nothing. */}
+      {measured?.stacked && onPhone && (
+        <div className="flex w-full flex-wrap items-center gap-1.5 rounded-lg border border-sky-100 bg-sky-50/60 px-1.5 py-1">
+          <Smartphone size={11} className="shrink-0 text-sky-600" />
+          <label className="flex items-center gap-1 text-[10px] text-slate-600" title="Leave this widget off phones">
+            <input type="checkbox" checked={!!phone?.hide} onChange={(e) => onPhone({ phoneHide: e.target.checked })} />
+            Hide
+          </label>
+          <NumberBox
+            label="#"
+            value={phone?.order ?? ''}
+            placeholder="auto"
+            onCommit={(raw) => {
+              const n = Math.round(Number(raw))
+              onPhone({ phoneOrder: String(raw).trim() === '' || !Number.isFinite(n) ? null : Math.max(1, n) })
+            }}
+            title="Where it comes on a phone — 1 is first. Empty keeps its place"
+          />
+          <select
+            value={phone?.height || ''}
+            onChange={(e) => onPhone({ phoneHeight: e.target.value || null })}
+            className="rounded border border-slate-200 bg-white px-1 py-0.5 text-[10px] text-slate-600"
+            aria-label="Height on a phone"
+            title="How tall it is on a phone"
+          >
+            {PHONE_HEIGHTS.map((h) => (
+              <option key={h.value} value={h.value}>
+                {h.label}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1 text-[10px] text-slate-600" title="A whole line to itself, even if it is small">
+            <input type="checkbox" checked={!!phone?.full} onChange={(e) => onPhone({ phoneFull: e.target.checked })} />
+            Full width
+          </label>
+        </div>
+      )}
 
       {/* Stays put while the page scrolls. A KPI row or a filter card is
           read WHILE looking at the table underneath it, and scrolling to

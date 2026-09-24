@@ -1,4 +1,5 @@
 import { DEFAULT_SPACE, entranceDocId, spaceOf } from './spaces.js'
+import { rowAccessDocId } from './rowAccess.js'
 
 // ---------------------------------------------------------------------
 // Deleting a dashboard, or a person, completely
@@ -62,10 +63,18 @@ function bump(plan, key, n = 1) {
 export function spacePurgePlan(spaceId, snap = {}) {
   if (!spaceId || spaceId === DEFAULT_SPACE) throw new Error('The first dashboard cannot be deleted')
   const plan = newPlan()
-  const { spaces = [], pages = [], sources = [], access = [], prefs = [], users = [], messages = [], notes = [] } = snap
+  const { spaces = [], pages = [], sources = [], access = [], prefs = [], users = [], messages = [], notes = [], alerts = [] } = snap
 
   plan.deletes.push(`spaces/${spaceId}`)
   plan.deletes.push(`settings/${entranceDocId(spaceId)}`)
+  // Its row-access rules (lib/rowAccess.js) and its alerts (lib/alerts.js).
+  plan.deletes.push(`settings/${rowAccessDocId(spaceId)}`)
+  for (const a of alerts) {
+    if (spaceOf(a) === spaceId) {
+      plan.deletes.push(`alerts/${a.id}`)
+      bump(plan, 'alerts')
+    }
+  }
 
   const pagesGone = new Set(pages.filter((p) => spaceOf(p) === spaceId).map((p) => p.id))
   const sourcesGone = new Set(sources.filter((s) => spaceOf(s) === spaceId).map((s) => s.id))
@@ -147,9 +156,23 @@ export function spacePurgePlan(spaceId, snap = {}) {
 export function userPurgePlan(uid, snap = {}) {
   if (!uid) throw new Error('No person given')
   const plan = newPlan()
-  const { access = [], prefs = [], messages = [], calls = [], notes = [] } = snap
+  const { access = [], prefs = [], messages = [], calls = [], notes = [], usage = [], alerts = [] } = snap
 
   plan.deletes.push(`users/${uid}`, `presence/${uid}`, `noteReach/${uid}`)
+
+  // Their record of which pages they opened -- see lib/usage.js.
+  for (const doc of usage) {
+    if (splitId(doc.id)[0] === uid) {
+      plan.deletes.push(`usage/${doc.id}`)
+      bump(plan, 'usage')
+    }
+  }
+  // Taken off every alert that would have told them something.
+  for (const a of alerts) {
+    if (Array.isArray(a.to) && a.to.includes(uid)) {
+      plan.updates.push({ path: `alerts/${a.id}`, data: { to: without(a.to, uid) } })
+    }
+  }
 
   for (const doc of access) {
     if (splitId(doc.id)[0] === uid) {
@@ -223,6 +246,8 @@ export function describePlan(counts = {}) {
     ['replies', 'reply', 'replies'],
     ['notes', 'row note'],
     ['remarks', 'row remark'],
+    ['alerts', 'alert'],
+    ['usage', 'day of usage record'],
   ]
     .filter(([key]) => counts[key] > 0)
     .map(([key, one, many]) => `${counts[key]} ${counts[key] === 1 ? one : many || `${one}s`}`)

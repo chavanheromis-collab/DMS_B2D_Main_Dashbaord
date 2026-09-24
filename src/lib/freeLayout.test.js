@@ -804,7 +804,7 @@ test('and letting go saves it', () => {
 
 test('a phone gets the stack, not the arrangement shrunk to nothing', () => {
   const canvas = canvasSrc()
-  assert.ok(canvas.includes('phone ? stacked(stored, width, { gap: gapY }) : stored'))
+  assert.ok(canvas.includes('phone ? phoneLayout(stored, width, { gap: gapY, options: phoneOptions }) : stored'))
   assert.ok(canvas.includes('const phone = width > 0 && width < STACK_BELOW'))
 })
 

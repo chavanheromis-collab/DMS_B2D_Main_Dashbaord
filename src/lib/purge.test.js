@@ -159,7 +159,8 @@ test('a page it is deleting is not also updated', () => {
 
 test('an empty dashboard is just its own document and entrance', () => {
   const plan = spacePurgePlan('sp_new', {})
-  assert.deepEqual(plan.deletes, ['spaces/sp_new', 'settings/entrance_sp_new'])
+  // Plus its row-access rules, which live beside its entrance in settings.
+  assert.deepEqual(plan.deletes, ['spaces/sp_new', 'settings/entrance_sp_new', 'settings/rowAccess_sp_new'])
   assert.deepEqual(plan.updates, [])
 })
 
@@ -326,4 +327,22 @@ test('the delete has to be typed, not clicked', () => {
 test('permanent delete is offered in the directory, not beside "remove from dashboard"', () => {
   const panel = read('src/pages/admin/UsersPanel.jsx')
   assert.ok(panel.includes("{view === 'all' && u.id !== me?.uid && ("))
+})
+
+test('a dashboard takes its alerts with it; a person leaves every alert and their usage record', () => {
+  const space = spacePurgePlan('sp_x', {
+    alerts: [
+      { id: 'a1', space: 'sp_x' },
+      { id: 'a2', space: 'main' },
+    ],
+  })
+  assert.ok(space.deletes.includes('alerts/a1'))
+  assert.ok(!space.deletes.includes('alerts/a2'))
+  const person = userPurgePlan('u1', {
+    usage: [{ id: 'u1_2026-06-01' }, { id: 'u10_2026-06-01' }],
+    alerts: [{ id: 'a1', to: ['u1', 'u2'] }],
+  })
+  assert.ok(person.deletes.includes('usage/u1_2026-06-01'))
+  assert.ok(!person.deletes.includes('usage/u10_2026-06-01'))
+  assert.deepEqual(person.updates.find((u) => u.path === 'alerts/a1')?.data, { to: ['u2'] })
 })

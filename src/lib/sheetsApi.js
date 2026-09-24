@@ -221,3 +221,17 @@ export async function purge(idToken, kind, id, { preview = false } = {}) {
     body: JSON.stringify({ kind, id, preview }),
   })
 }
+
+/**
+ * Asks the server to check every threshold alert that is due -- see
+ * api/alerts.js. Any open dashboard may ask; the server decides what is due
+ * and makes sure each alert is checked once however many ask.
+ */
+export async function checkAlerts(idToken) {
+  return apiFetch(idToken, '/api/alerts', { method: 'POST', body: JSON.stringify({ action: 'check' }) })
+}
+
+/** What an alert would say right now, without sending anything. Admins only. */
+export async function testAlert(idToken, alert) {
+  return apiFetch(idToken, '/api/alerts', { method: 'POST', body: JSON.stringify({ action: 'test', alert }) })
+}

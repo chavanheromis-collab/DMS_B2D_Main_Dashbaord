@@ -253,7 +253,7 @@ test('nobody can put themselves into a dashboard', () => {
   // it is frozen against the person themselves exactly like `role`.
   const rules = read('firestore.rules')
   assert.ok(rules.includes("request.resource.data.get('spaces', null) ==\n            resource.data.get('spaces', null)"))
-  assert.ok(rules.includes("!('spaces' in request.resource.data);"), 'and nobody signs up already inside one')
+  assert.ok(rules.includes("!('spaces' in request.resource.data) &&"), 'and nobody signs up already inside one')
 })
 
 test('the switch lives in settings, where only admins write', () => {

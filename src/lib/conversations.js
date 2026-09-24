@@ -36,6 +36,14 @@ import { imagesOf, photoText } from './chatImages.js'
 export const ALL = 'all'
 
 /**
+ * Where threshold alerts land -- see lib/alerts.js. Their own thread,
+ * whoever else an alert was sent to: an alert to Ravi and Asha is not a
+ * conversation between Ravi and Asha, and folding it into theirs would put
+ * a robot in the middle of it. Read-only; there is nobody to answer.
+ */
+export const ALERTS = 'alerts'
+
+/**
  * Everyone in a message except you, sorted.
  *
  * Sorted because it is half of an id, and an id that depends on the order
@@ -56,6 +64,7 @@ export function otherPeople(message, uid) {
  */
 export function conversationIdOf(message, uid) {
   if (!message) return null
+  if (message.from === ALERTS) return ALERTS
   if (message.audience === ALL) return ALL
   const others = otherPeople(message, uid)
   return others.length ? others.join('|') : 'self'
@@ -64,19 +73,21 @@ export function conversationIdOf(message, uid) {
 /** `direct` (one person), `group` (several), or `all` (the whole workspace). */
 export function kindOf(id) {
   if (id === ALL) return 'all'
+  if (id === ALERTS) return 'alerts'
   if (!id || id === 'self') return 'self'
   return id.includes('|') ? 'group' : 'direct'
 }
 
 /** The uids in a conversation id. */
 export function membersOf(id) {
-  if (!id || id === ALL || id === 'self') return []
+  if (!id || id === ALL || id === ALERTS || id === 'self') return []
   return id.split('|').filter(Boolean)
 }
 
 /** What a conversation is called. */
 export function titleOf(id, usersById = {}) {
   if (id === ALL) return 'Everyone'
+  if (id === ALERTS) return '🔔 Alerts'
   if (id === 'self') return 'Just you'
   // Never empty: `all` and `self` are answered above, and every other id
   // has at least one uid in it -- with `Someone` standing in for anybody the

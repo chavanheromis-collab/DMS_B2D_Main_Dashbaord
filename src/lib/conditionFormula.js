@@ -947,7 +947,7 @@ const KEYWORDS = [
  * arguments is being written -- the thing that stops IF(test, then, else)
  * being typed with the else in the wrong place.
  */
-export function suggestionsAt(text, cursor, columns = []) {
+export function suggestionsAt(text, cursor, columns = [], { aggregates = false } = {}) {
   const src = String(text ?? '')
   const at = Math.max(0, Math.min(src.length, Number.isFinite(cursor) ? cursor : src.length))
   const before = src.slice(0, at)
@@ -975,8 +975,10 @@ export function suggestionsAt(text, cursor, columns = []) {
   const tail = src.slice(at).match(/^[A-Za-z0-9_]*/)[0]
 
   const upper = prefix.toUpperCase()
-  // Whole-table functions are left out: offering TOTAL() and then calling
-  // it an error the moment it is chosen is the help contradicting itself.
+  // Whole-table functions are left out of a CONDITION: offering TOTAL() and
+  // then calling it an error the moment it is chosen is the help
+  // contradicting itself. A calculated column may use them -- "share of the
+  // total" is one of the commonest -- so it asks for them with `aggregates`.
   const keywords = KEYWORDS.filter((k) => k.name.startsWith(upper)).map((k) => ({
     kind: 'function',
     label: k.label,
@@ -984,7 +986,7 @@ export function suggestionsAt(text, cursor, columns = []) {
     detail: k.hint,
   }))
   const functions = Object.keys(FUNCTIONS)
-    .filter((name) => name.startsWith(upper) && !FUNCTIONS[name].agg)
+    .filter((name) => name.startsWith(upper) && (aggregates || !FUNCTIONS[name].agg))
     .map((name) => ({ kind: 'function', label: `${name}()`, insert: `${name}(`, detail: FUNCTIONS[name].hint }))
 
   return {

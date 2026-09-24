@@ -48,7 +48,9 @@ service cloud.firestore {
         request.resource.data.role == 'user' &&
         // Nobody signs up already inside a dashboard. Which dashboards a
         // person belongs to is an admin's to say -- see lib/membership.js.
-        !('spaces' in request.resource.data);
+        !('spaces' in request.resource.data) &&
+        // Nor with row-access values of their own choosing.
+        !('rowAccess' in request.resource.data);
       allow update: if isAdmin() ||
         (isSelf(userId) &&
           request.resource.data.status == resource.data.status &&
@@ -69,7 +71,13 @@ service cloud.firestore {
           // equal, so an account that has never been placed can still save
           // its own name.
           request.resource.data.get('spaces', null) ==
-            resource.data.get('spaces', null));
+            resource.data.get('spaces', null) &&
+          // Nor choose which rows they see. `rowAccess` is the person's
+          // Region / Branch values -- see src/lib/rowAccess.js -- and the
+          // sheet API narrows every read by it, so writing your own would
+          // be granting yourself the whole sheet.
+          request.resource.data.get('rowAccess', null) ==
+            resource.data.get('rowAccess', null));
       allow delete: if isAdmin();
     }
 
@@ -414,6 +422,30 @@ service cloud.firestore {
     // actually open is still decided by their page grants, exactly as
     // before. There is deliberately no separate grant for a dashboard: two
     // permission models for one question is how they come to disagree.
+    // Who opened which page, and which widgets were used: usage/{uid}_{day}.
+    // See src/lib/usage.js.
+    //
+    // Each person writes only their OWN day documents -- the id begins with
+    // their uid and the `uid` field must say so too -- so nobody can inflate
+    // or erase a colleague's record. Only admins read it: it is a record of
+    // what everybody did, and that is a report for whoever runs the
+    // dashboard, not for the people in it.
+    match /usage/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isApproved() &&
+        docId.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+        request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    // Threshold alerts: alerts/{id}. Written by admins; checked, and their
+    // state recorded, by the server (api/alerts.js, through the Admin SDK,
+    // which these rules do not govern). The messages an alert sends are
+    // ordinary messages, read under the rules above.
+    match /alerts/{alertId} {
+      allow read, write: if isAdmin();
+    }
+
     match /spaces/{spaceId} {
       allow read: if isApproved();
       allow write: if isAdmin();

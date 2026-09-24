@@ -155,9 +155,11 @@ export default function App() {
    * `/admin` counts as a dashboard: the panel edits whichever one is open,
    * and refreshing it has always played that one's entrance.
    */
-  const { pathname } = useLocation()
+  const { pathname, state: navState, key: navKey } = useLocation()
   const inDashboard = pathname.startsWith('/d/') || pathname.startsWith('/admin')
-  const splash = useSplash(!inDashboard)
+  // A dashboard picked on the tiles asks for its entrance by name, keyed by
+  // the history entry so it plays once for that arrival. See useSplash.
+  const splash = useSplash(!inDashboard, navState?.entrance === true ? navKey : null)
   // The entrance of the dashboard this browser was last in. Each has its
   // own brand, and coming back to a different one's would read as landing
   // in the wrong account.

@@ -11,12 +11,13 @@ import {
   MIN_H,
   MIN_W,
   moveMany,
+  phoneLayout,
+  phoneOptionsOf,
   pinnedShift,
   placeAll,
   resizeBy,
   scaleFor,
   STACK_BELOW,
-  stacked,
   toggle,
   toPixels,
   within,
@@ -147,12 +148,24 @@ export default function WidgetCanvas({
   // Past MAX_CANVAS the extra room becomes margin rather than more stretch.
   const drawn = phone ? width : drawnWidth(width)
 
-  // On a phone the arrangement is the wrong question and everything goes
-  // full width in reading order. Everywhere else it IS the arrangement,
-  // drawn proportionally to fit the glass.
+  // Each widget's own say on a phone -- left off, moved, or sized. A
+  // string key, so a page re-rendering with the same settings does not
+  // re-lay the phone out.
+  const phoneKey = (items || [])
+    .map((item) => `${item.id}:${item.phoneHide ? 1 : 0}:${item.phoneOrder ?? ''}:${item.phoneHeight || ''}:${item.phoneFull ? 1 : 0}`)
+    .join('|')
+  const phoneOptions = useMemo(
+    () => Object.fromEntries((items || []).map((item) => [item.id, phoneOptionsOf(item)])),
+    [phoneKey]
+  )
+
+  // On a phone the arrangement is the wrong question: the page is read top
+  // to bottom, small cards two to a line, each at the height it was
+  // designed at -- see `phoneLayout`. Everywhere else it IS the
+  // arrangement, drawn proportionally to fit the glass.
   const shown = useMemo(
-    () => (phone ? stacked(stored, width, { gap: gapY }) : stored),
-    [phone, stored, width, gapY]
+    () => (phone ? phoneLayout(stored, width, { gap: gapY, options: phoneOptions }) : stored),
+    [phone, stored, width, gapY, phoneOptions]
   )
 
   // ---------------------------------------------------------------------
@@ -473,6 +486,9 @@ export default function WidgetCanvas({
 
       {items.map((item) => {
         const box = boxes[item.id]
+        // Left off the phone by an admin. Only once the canvas has been
+        // measured -- before that nothing has a box and everything is drawn.
+        if (phone && !box) return null
         // Before the canvas has been measured, a plain stacked flow rather
         // than everything at zero size in the top-left corner.
         if (!box || width <= 0) {

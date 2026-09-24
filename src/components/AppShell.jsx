@@ -5,6 +5,7 @@ import { useLocalState } from '../hooks/usePageData'
 import { CLOSE_DELAY, EDGE, OPEN_DELAY, canPeek, contentOffset } from '../lib/sidebarPeek'
 import MessageCenter from './MessageCenter.jsx'
 import ReminderCenter from './ReminderCenter.jsx'
+import { useAlertPulse } from '../hooks/useAlertPulse'
 
 /**
  * The frame every signed-in screen sits in: sidebar on the left, content on
@@ -39,6 +40,9 @@ export default function AppShell({
   onMovePage,
   moveScope,
 }) {
+  // Keeps threshold alerts being checked while the dashboard is open --
+  // see api/alerts.js. Here, in the shell every page is drawn inside.
+  useAlertPulse()
   const [collapsed, setCollapsed] = useLocalState('dash.sidebarCollapsed', false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [query, setQuery] = useState('')

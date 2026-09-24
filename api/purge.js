@@ -60,7 +60,7 @@ function unique(...lists) {
 }
 
 async function gatherSpace(spaceId) {
-  const [spaces, pages, sources, access, prefs, users, messages] = await Promise.all([
+  const [spaces, pages, sources, access, prefs, users, messages, alerts] = await Promise.all([
     all('spaces'),
     all('dashboards'),
     all('dataSources'),
@@ -68,6 +68,7 @@ async function gatherSpace(spaceId) {
     all('userPrefs'),
     all('users'),
     where('messages', 'space', '==', spaceId),
+    all('alerts'),
   ])
   // Row notes of this dashboard's own spreadsheets only -- asked for by
   // scope range per spreadsheet rather than by reading every note there is.
@@ -84,11 +85,11 @@ async function gatherSpace(spaceId) {
       })
     )
   ).flat()
-  return { spaces, pages, sources, access, prefs, users, messages, notes }
+  return { spaces, pages, sources, access, prefs, users, messages, notes, alerts }
 }
 
 async function gatherUser(uid) {
-  const [access, prefs, sent, received, broadcasts, callsFrom, callsTo, notes] = await Promise.all([
+  const [access, prefs, sent, received, broadcasts, callsFrom, callsTo, notes, usage, alerts] = await Promise.all([
     byIdPrefix('access', `${uid}_`),
     byIdPrefix('userPrefs', `${uid}_`),
     where('messages', 'from', '==', uid),
@@ -101,6 +102,8 @@ async function gatherUser(uid) {
     // Remarks are maps inside a list, which no query can reach into. An
     // admin deleting a person is rare enough to afford reading them all.
     all('rowNotes'),
+    byIdPrefix('usage', `${uid}_`),
+    where('alerts', 'to', 'array-contains', uid),
   ])
   return {
     access,
@@ -108,6 +111,8 @@ async function gatherUser(uid) {
     messages: unique(sent, received, broadcasts),
     calls: unique(callsFrom, callsTo),
     notes,
+    usage,
+    alerts,
   }
 }
 

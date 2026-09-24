@@ -537,6 +537,118 @@ export function stacked(layout, canvasWidth, { gap = 12 } = {}) {
 }
 
 // ---------------------------------------------------------------------
+// The phone layout
+// ---------------------------------------------------------------------
+// `stacked` above is the first answer and has two faults a phone shows at
+// once:
+//
+//   HEIGHT BY PROPORTION. A 1200 x 600 table drawn 360 wide came out 180
+//   tall -- three rows of a four-thousand-row table -- while a 200 x 120
+//   KPI came out 216 tall, mostly empty. The height a widget was DESIGNED
+//   at is the height its content needs; only the width changes on a phone.
+//
+//   ONE TO A LINE, ALWAYS. Four KPI cards in a row became four screens of
+//   scrolling for four numbers. Small cards now go two to a line.
+//
+// And reading order is read in ROWS: cards whose tops differ by a few
+// pixels were on the same line to whoever arranged them, and sorting purely
+// by `y` shuffled them.
+//
+// Each widget can also be told, by an admin, how to behave on a phone: left
+// off it, moved up or down it, or given a height of its own.
+
+/** Cards at most this wide and tall (design px) go two to a line. */
+export const PHONE_SMALL = { w: 440, h: 260 }
+/** No card on a phone is taller than this unless told to be. */
+export const PHONE_MAX_H = 620
+/** Two to a line needs at least this much room. */
+export const PHONE_PAIR_MIN = 330
+
+export const PHONE_HEIGHTS = [
+  { value: '', label: 'Auto' },
+  { value: 'short', label: 'Short', px: 180 },
+  { value: 'medium', label: 'Medium', px: 320 },
+  { value: 'tall', label: 'Tall', px: 480 },
+  { value: 'full', label: 'Screen', px: 640 },
+]
+
+/** The rows a person would read the arrangement in, top to bottom. */
+export function readingRows(layout) {
+  const byTop = [...(layout || [])].sort(
+    (a, b) => a.y - b.y || a.x - b.x || String(a.id).localeCompare(String(b.id))
+  )
+  const rows = []
+  for (const rect of byTop) {
+    const row = rows[rows.length - 1]
+    // Same line: it starts before the line's first card is half way down.
+    if (row && rect.y < row.top + Math.max(24, row.firstH / 2)) row.items.push(rect)
+    else rows.push({ top: rect.y, firstH: rect.h, items: [rect] })
+  }
+  return rows.map((row) => row.items.sort((a, b) => a.x - b.x || String(a.id).localeCompare(String(b.id))))
+}
+
+/**
+ * The page on a phone.
+ *
+ * `options[id]` is the widget's own say: `{ hide, order, height }` -- see
+ * `phoneOptionsOf`. `order` moves a widget: lower first, and anything
+ * without one keeps its place in reading order.
+ */
+export function phoneLayout(layout, canvasWidth, { gap = 12, options = {} } = {}) {
+  const width = Math.max(0, Math.round(num(canvasWidth, 0)))
+  const ordered = readingRows(layout).flat()
+  const ranked = ordered
+    .map((rect, index) => ({ rect, index, opt: options[rect.id] || {} }))
+    .filter((e) => !e.opt.hide)
+    // A widget told "3" goes just before whatever is third in reading
+    // order; everything else keeps its place. One number per widget, so
+    // the sort is a plain one.
+    .map((e) => ({ ...e, rank: Number.isFinite(e.opt.order) ? e.opt.order - 0.5 : e.index + 1 }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+
+  const heightOf = (e) => {
+    const fixed = PHONE_HEIGHTS.find((h) => h.value && h.value === e.opt.height)
+    if (fixed) return fixed.px
+    const px = Number(e.opt.height)
+    if (Number.isFinite(px) && px >= MIN_H) return Math.round(px)
+    return Math.max(MIN_H, Math.min(PHONE_MAX_H, Math.round(e.rect.h)))
+  }
+  const small = (e) =>
+    !e.opt.height && e.rect.w <= PHONE_SMALL.w && e.rect.h <= PHONE_SMALL.h && e.opt.full !== true
+
+  const out = []
+  let top = 0
+  const half = Math.floor((width - gap) / 2)
+  for (let i = 0; i < ranked.length; i++) {
+    const a = ranked[i]
+    const b = ranked[i + 1]
+    if (width >= PHONE_PAIR_MIN && small(a) && b && small(b)) {
+      const h = Math.max(heightOf(a), heightOf(b))
+      out.push({ ...a.rect, x: 0, y: top, w: half, h })
+      out.push({ ...b.rect, x: width - half, y: top, w: half, h })
+      top += h + gap
+      i++
+      continue
+    }
+    const h = heightOf(a)
+    out.push({ ...a.rect, x: 0, y: top, w: width, h })
+    top += h + gap
+  }
+  return out
+}
+
+/** A widget's phone settings, cleaned. */
+export function phoneOptionsOf(widget) {
+  const order = Number(widget?.phoneOrder)
+  return {
+    hide: widget?.phoneHide === true,
+    order: widget?.phoneOrder !== undefined && widget?.phoneOrder !== null && widget?.phoneOrder !== '' && Number.isFinite(order) ? order : undefined,
+    height: widget?.phoneHeight || '',
+    full: widget?.phoneFull === true,
+  }
+}
+
+// ---------------------------------------------------------------------
 // Widgets that stay put while the page scrolls
 // ---------------------------------------------------------------------
 // A KPI row or a filter card is read WHILE looking at the table underneath

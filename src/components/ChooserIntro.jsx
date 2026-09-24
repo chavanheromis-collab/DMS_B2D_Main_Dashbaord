@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { accentOf, homeHold, homeVars, isDark } from '../lib/homeEntrance'
 import { LOGO, MAIN_LOGO, logoBox } from '../lib/branding'
 import { useImageFallback } from '../hooks/useImageFallback'
+import EntranceBackground from './EntranceBackground.jsx'
+import { showsGlow } from '../lib/entranceBackground'
+import { loadEntranceFonts, textStyleFor } from '../lib/entranceText'
 
 // ---------------------------------------------------------------------
 // The threshold, before the dashboards
@@ -114,6 +117,15 @@ export default function ChooserIntro({ home, brand, tagline, onDone }) {
   const doneRef = useRef(false)
   const liftTimer = useRef(null)
 
+  // How the admin styled the name and the tagline. See lib/entranceText.js.
+  // The name is painted by the sheen -- a gradient seen THROUGH the letters
+  // -- so its colour goes to the sheen's own ink, and a shadow has to be a
+  // drop-shadow on the word: an ordinary text-shadow would show through
+  // the see-through letters as a smudge.
+  const { color: brandColor, textShadow: brandShadow, ...brandText } = textStyleFor(home, 'brand')
+  const taglineText = textStyleFor(home, 'tagline')
+  useEffect(() => loadEntranceFonts(home), [home])
+
   const finish = useCallback(() => {
     if (doneRef.current) return
     doneRef.current = true
@@ -148,12 +160,19 @@ export default function ChooserIntro({ home, brand, tagline, onDone }) {
       }`}
       style={{ ...homeVars(accent), background: accent.ground }}
     >
-      <span aria-hidden className="vault-orb vault-orb-a" />
-      <span aria-hidden className="vault-orb vault-orb-b" />
-      {/* The same faint grid the entrance uses, at a quarter of its
-          strength: enough to give the black a surface, not enough to be a
-          pattern anybody notices. */}
-      <span aria-hidden className="splash-grid" style={{ '--splash-grid': accent.grid }} />
+      {/* The admin's picture for the way in, under everything else. See
+          lib/entranceBackground.js. */}
+      <EntranceBackground source={home} ground={accent.ground} />
+      {showsGlow(home) && (
+        <>
+          <span aria-hidden className="vault-orb vault-orb-a" />
+          <span aria-hidden className="vault-orb vault-orb-b" />
+          {/* The same faint grid the entrance uses, at a quarter of its
+              strength: enough to give the black a surface, not enough to be
+              a pattern anybody notices. */}
+          <span aria-hidden className="splash-grid" style={{ '--splash-grid': accent.grid }} />
+        </>
+      )}
 
       <div className="relative flex w-full max-w-xl flex-col items-center px-6 text-center">
         {/* The group's mark, above its name -- the order a business with
@@ -201,14 +220,23 @@ export default function ChooserIntro({ home, brand, tagline, onDone }) {
         {/* The colour comes from the palette, not from the class: the same
             wordmark has to read as white on near-black and as espresso on
             ivory, and only the sheen knows which. */}
-        <h1 className="vault-word text-2xl font-light uppercase sm:text-4xl" style={{ color: accent.ink }}>
-          <span className="vault-sheen">{brand}</span>
+        <h1
+          className="vault-word text-2xl font-light uppercase sm:text-4xl"
+          style={{
+            color: accent.ink,
+            ...brandText,
+            ...(brandShadow ? { filter: 'drop-shadow(0 2px 10px rgba(0, 0, 0, 0.55))' } : null),
+          }}
+        >
+          <span className="vault-sheen" style={brandColor ? { '--home-ink': brandColor } : undefined}>
+            {brand}
+          </span>
         </h1>
 
         {tagline && (
           <p
             className="vault-fade mt-4 text-[11px] uppercase tracking-[0.34em] sm:text-xs"
-            style={{ animationDelay: '760ms', color: accent.sub }}
+            style={{ animationDelay: '760ms', color: accent.sub, ...taglineText }}
           >
             {tagline}
           </p>
