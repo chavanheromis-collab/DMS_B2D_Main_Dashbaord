@@ -162,7 +162,7 @@ function isFor(message, uid) {
  * difference between "should reply" and "can be ignored" carried out of the
  * app and onto the desktop.
  */
-export function notificationFor(message, tone, { uid = '', usersById = {}, reply = null } = {}) {
+export function notificationFor(message, tone, { uid = '', usersById = {}, reply = null, dashboard = '' } = {}) {
   const conversation = conversationIdOf(message, uid)
   const kind = kindOf(conversation)
   // A reply is from whoever wrote the REPLY, which in a group is very often
@@ -180,7 +180,9 @@ export function notificationFor(message, tone, { uid = '', usersById = {}, reply
     // In a group or the whole-workspace channel, WHO said it is not enough
     // -- "Ravi" and "Ravi · Everyone" are two different things to be
     // interrupted by, and only one of them is worth turning to.
-    title: where ? `${name} · ${where}` : name,
+    // And which DASHBOARD, when it is not the one on screen: each has its
+    // own chats, and pressing the notification takes you there.
+    title: `${where ? `${name} · ${where}` : name}${dashboard ? ` — in ${dashboard}` : ''}`,
     options: {
       body: String(body || '').slice(0, 240),
       tag: conversation || message?.id,

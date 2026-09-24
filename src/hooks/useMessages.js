@@ -4,7 +4,7 @@ import { db } from '../firebase'
 import { useAuth } from '../context/AuthContext.jsx'
 import { MESSAGING_PREFS, defaultToneOf, isTone, messageDoc, replyDoc, withId } from '../lib/messages'
 import { useSpace } from '../context/SpaceContext.jsx'
-import { broadcastHere, inRoster } from '../lib/membership'
+import { inRoster, messageHere } from '../lib/membership'
 import { usePeopleSettings } from './useWorkspace'
 
 /**
@@ -27,7 +27,6 @@ export function useMessages() {
   const { user } = useAuth()
   const uid = user?.uid
   const { spaceId } = useSpace()
-  const { perDashboard } = usePeopleSettings()
 
   const [mine, setMine] = useState([])
   const [everyone, setEveryone] = useState([])
@@ -73,22 +72,22 @@ export function useMessages() {
 
   // A message to everyone that also names you arrives down both listeners.
   //
-  // "Everyone" means everyone in THIS dashboard once each dashboard has its
-  // own people: a broadcast carries the dashboard it was sent from, and one
-  // from another dashboard is not shown here. A broadcast from before that
-  // carries none and stays visible everywhere. See `broadcastHere`.
-  //
-  // This keeps each dashboard's announcements to its own people; it is not
-  // a wall -- the rules still let anybody signed in read a broadcast.
-  const messages = useMemo(() => {
+  // Each dashboard has its OWN chats: every message carries the dashboard
+  // it was sent from, and only this dashboard's are shown -- the inbox,
+  // the banners, the bell and the unread counts all read this list, so
+  // they all follow. One from before messages carried a dashboard belongs
+  // to the first one. See `messageHere`.
+  // Every dashboard's, once each -- for telling somebody about a message
+  // waiting in a dashboard they are not looking at. See lib/chatElsewhere.js.
+  const allMessages = useMemo(() => {
     const byId = new Map()
-    for (const m of [...mine, ...everyone]) {
-      if (broadcastHere(m, spaceId, perDashboard)) byId.set(m.id, m)
-    }
+    for (const m of [...mine, ...everyone]) byId.set(m.id, m)
     return [...byId.values()]
-  }, [mine, everyone, spaceId, perDashboard])
+  }, [mine, everyone])
 
-  return { messages, loading, error }
+  const messages = useMemo(() => allMessages.filter((m) => messageHere(m, spaceId)), [allMessages, spaceId])
+
+  return { messages, allMessages, loading, error }
 }
 
 /**
@@ -115,10 +114,9 @@ export function useMessageActions() {
       // what they are addressed in -- without this they could not see the
       // replies to their own question.
       if (document.audience !== 'all') document.to = withId(document.to, sender.uid)
-      // A broadcast belongs to the dashboard it was sent from. A message to
-      // named people does not: it is between persons, whichever dashboard
-      // they happen to be looking at.
-      else document.space = spaceId
+      // Every message belongs to the dashboard it was sent from -- each
+      // dashboard has its own chats. See `messageHere`.
+      document.space = spaceId
       return addDoc(collection(db, 'messages'), document)
     },
     [sender, spaceId]

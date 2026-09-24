@@ -303,7 +303,7 @@ test('an id is remembered BEFORE the notification is raised', () => {
   // `raise` can fail on a platform that wants a service worker, and
   // retrying on every snapshot would be a loop nobody can see.
   const at = centre.indexOf('notified.current.add(event.key)')
-  const raised = centre.indexOf('raise(event.message, toneOf(event.message)')
+  const raised = centre.indexOf('raise( event.message, toneOf(event.message),')
   assert.ok(at > 0 && raised > at)
 })
 
@@ -337,9 +337,9 @@ test('clicking one brings the tab forward', () => {
   assert.ok(lib.includes('window.focus()'))
   assert.ok(
     centre.includes(
-      'raise(event.message, toneOf(event.message), () => setInboxOpen(true), { uid, usersById: byId, reply: event.reply, })'
+      "here ? () => setInboxOpen(true) : () => openElsewhere(from, conversationIdOf(event.message, uid)), { uid, usersById: byId, reply: event.reply, dashboard: here ? '' : spaceName[from], }"
     ),
-    'and opens what was clicked, knowing who everyone is and who wrote it'
+    'and opens what was clicked -- in its own dashboard -- knowing who everyone is and who wrote it'
   )
 })
 
@@ -478,7 +478,7 @@ test('a reply joins its conversation stack rather than starting a new one', () =
 test('the bell rings only when the count goes up', () => {
   // Re-rendering for any other reason must not set it off, or the bell
   // shakes every time somebody types in a filter box.
-  assert.ok(centre.includes('const grew = unread > lastCount.current'))
+  assert.ok(centre.includes('const grew = ringCount > lastCount.current'))
   assert.ok(centre.includes('if (!grew) return undefined'))
 })
 

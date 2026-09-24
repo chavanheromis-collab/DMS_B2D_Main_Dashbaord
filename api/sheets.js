@@ -370,6 +370,18 @@ async function handleGet(req, res, uid) {
     return res.status(403).json({ error: 'No access to this page' })
   }
 
+  // "View as" -- an admin looking at the page through somebody else's eyes
+  // (see src/lib/viewAs.js). Only an admin may ask; the answer is exactly
+  // what that person would be sent: refused if they cannot open the page,
+  // and narrowed by THEIR row access. Nothing is recorded on their behalf.
+  const asUser = String(req.query.asUser || '').trim()
+  let viewer = access
+  if (asUser && asUser !== uid) {
+    if (!access.isAdmin) return res.status(403).json({ error: 'Only an admin can view as somebody else' })
+    viewer = await getAccess(asUser, pageId)
+    if (!viewer.canView) return res.status(403).json({ error: 'That person cannot open this page' })
+  }
+
   const page = await getPage(pageId)
 
   // --- v2 fallback: an unmigrated PREMIA / HERO page ---------------------
@@ -393,7 +405,7 @@ async function handleGet(req, res, uid) {
     if (Object.keys(tabHeaders).length) {
       adminDb.doc(`sheetConfigs/${pageId}`).set({ tabHeaders }, { merge: true }).catch(() => {})
     }
-    const visible = access.isAdmin ? data : withRowAccess(data, await rowAccessRules(DEFAULT_SPACE), access.profile)
+    const visible = viewer.isAdmin ? data : withRowAccess(data, await rowAccessRules(DEFAULT_SPACE), viewer.profile)
     res.setHeader('Cache-Control', 'private, max-age=10')
     return res.status(200).json({ tabs: visible, legacy: true })
   }
@@ -433,7 +445,7 @@ async function handleGet(req, res, uid) {
   // from.
   // This person's rows only. After the header sync above, which describes
   // the sheet rather than anybody's share of it.
-  const visible = access.isAdmin ? data : withRowAccess(data, await rowAccessRules(spaceOf(page)), access.profile)
+  const visible = viewer.isAdmin ? data : withRowAccess(data, await rowAccessRules(spaceOf(page)), viewer.profile)
 
   res.setHeader('Cache-Control', 'private, max-age=10')
   return res.status(200).json({ tabs: visible })

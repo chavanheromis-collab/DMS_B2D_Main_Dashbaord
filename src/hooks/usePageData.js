@@ -23,7 +23,7 @@ import { fetchPageData } from '../lib/sheetsApi'
  * resolves to null when the read was superseded or refused, which is the
  * honest answer to "what does the sheet say now": not known.
  */
-export function usePageData(getIdToken, pageId, refs, canView) {
+export function usePageData(getIdToken, pageId, refs, canView, asUser = null) {
   const [tabs, setTabs] = useState({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -48,7 +48,7 @@ export function usePageData(getIdToken, pageId, refs, canView) {
     setError(null)
     try {
       const idToken = await getIdToken()
-      const result = await fetchPageData(idToken, pageId, key.split('|'))
+      const result = await fetchPageData(idToken, pageId, key.split('|'), { asUser })
       // Ignore a slow response that lost the race to a newer one (e.g. the
       // user clicked a different page in the sidebar while this was still
       // in flight).
@@ -64,7 +64,7 @@ export function usePageData(getIdToken, pageId, refs, canView) {
     } finally {
       if (requestId === requestRef.current) setLoading(false)
     }
-  }, [getIdToken, pageId, key, canView])
+  }, [getIdToken, pageId, key, canView, asUser])
 
   useEffect(() => {
     // The effect is not a caller that can handle a rejection: `load` now

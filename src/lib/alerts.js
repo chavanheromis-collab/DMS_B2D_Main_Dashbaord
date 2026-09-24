@@ -338,7 +338,9 @@ export function alertMessage(alert, result, now = new Date()) {
     fromName: `🔔 ${String(alert.name || 'Alert').trim()}`,
     audience,
     to: audience === 'all' ? [] : [...new Set((alert.to || []).filter(Boolean))],
-    ...(audience === 'all' ? { space: alert.space || 'main' } : {}),
+    // In the chat of the dashboard the alert belongs to -- each dashboard
+    // has its own.
+    space: alert.space || 'main',
     body: result.text,
     tone: ['seen', 'ask', 'urgent'].includes(alert.tone) ? alert.tone : 'seen',
     createdAt: now.toISOString(),

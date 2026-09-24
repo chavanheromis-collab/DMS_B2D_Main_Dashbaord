@@ -66,8 +66,14 @@ export default function Conversations({
   onRead,
   onSend,
   onUnsend,
+  // The conversation to open on -- arriving from a notification about it.
+  initialId = null,
+  // Messages waiting in this person's OTHER dashboards, and the way there.
+  // See lib/chatElsewhere.js.
+  elsewhere = [],
+  onOpenSpace = null,
 }) {
-  const [openId, setOpenId] = useState(null)
+  const [openId, setOpenId] = useState(initialId)
   const [starting, setStarting] = useState(false)
 
   // What this person's messages start as -- theirs, not the app's. See
@@ -137,6 +143,8 @@ export default function Conversations({
             onOpen={setOpenId}
             onClose={onClose}
             onStart={maySend ? () => setStarting(true) : null}
+            elsewhere={elsewhere}
+            onOpenSpace={onOpenSpace}
           />
         )}
       </aside>
@@ -198,7 +206,7 @@ function PresenceText({ presence }) {
 // Screen one: who you are talking to
 // ---------------------------------------------------------------------
 
-function List({ rows, byId, seen, onOpen, onClose, onStart }) {
+function List({ rows, byId, seen, onOpen, onClose, onStart, elsewhere = [], onOpenSpace = null }) {
   const [query, setQuery] = useState('')
 
   const shown = useMemo(() => {
@@ -231,6 +239,29 @@ function List({ rows, byId, seen, onOpen, onClose, onStart }) {
           </button>
         </div>
       </header>
+
+      {/* Waiting in this person's OTHER dashboards. Each has its own chats,
+          so they are not listed here -- only where they are, one press
+          away. See lib/chatElsewhere.js. */}
+      {onOpenSpace && elsewhere.length > 0 && (
+        <div className="border-b border-sky-100 bg-sky-50/60 px-3 py-2">
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-sky-700">In your other dashboards</p>
+          <div className="space-y-1">
+            {elsewhere.map((row) => (
+              <button
+                key={row.spaceId}
+                onClick={() => onOpenSpace(row.spaceId)}
+                className="flex w-full items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-left text-xs text-slate-600 shadow-sm hover:text-sky-700"
+              >
+                <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
+                {row.owed > 0 && <span className="text-[10px] text-amber-600">{row.owed} to answer</span>}
+                <span className="rounded-full bg-sky-500 px-1.5 text-[10px] font-bold text-white tabular-nums">{row.count}</span>
+                <span className="text-[10px] font-semibold text-sky-700">Open →</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {rows.length > 4 && (
         <div className="border-b border-slate-100 px-3 py-2">

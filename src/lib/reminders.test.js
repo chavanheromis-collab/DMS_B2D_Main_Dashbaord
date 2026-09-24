@@ -435,7 +435,7 @@ test('the clock ticks, and re-reads when the lid opens', () => {
 test('it is mounted on the shell, so it goes off wherever you are', () => {
   const shell = read('components/AppShell.jsx')
   assert.ok(shell.includes('<ReminderCenter />'))
-  assert.ok(shell.includes('<MessageCenter />'))
+  assert.ok(shell.includes('<MessageCenter spaces={spaces} />'))
 })
 
 test('the panel does not promise what the browser has not granted', () => {

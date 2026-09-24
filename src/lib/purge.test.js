@@ -97,11 +97,13 @@ test('every permission and personal setting on its pages goes', () => {
   assert.equal(plan.counts.settings, 1)
 })
 
-test('its broadcasts and the notes on its spreadsheets go', () => {
+test('its chats and the notes on its spreadsheets go', () => {
   const plan = spacePurgePlan(SALES, world())
   assert.ok(has(plan, 'messages/m_sales'))
+  // Conversations too: each dashboard has its own chats.
+  assert.ok(has(plan, 'messages/m_dm'))
   assert.ok(has(plan, 'rowNotes/n1'))
-  assert.equal(plan.counts.messages, 1)
+  assert.equal(plan.counts.messages, 2)
   assert.equal(plan.counts.notes, 1)
 })
 
@@ -118,8 +120,7 @@ test('nothing belonging to another dashboard, or to nobody in particular, is del
     'userPrefs/u1_reminders',
     'userPrefs/u2_p_o1',
     'messages/m_ops',
-    'messages/m_old', // an old broadcast was for everybody
-    'messages/m_dm', // between people, not a dashboard's
+    'messages/m_old', // from before messages carried a dashboard: the first one's
     'rowNotes/n2',
     'rowNotes/n3', // `s_sales_v2::` is not `s_sales::`
     'rowNotes/n4',

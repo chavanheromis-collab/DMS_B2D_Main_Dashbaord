@@ -154,7 +154,7 @@ export default function AppShell({
             workspace should not vanish because somebody navigated to the
             admin panel, and the bell has to be reachable from everywhere. */}
         <main className="app-content">
-          <MessageCenter />
+          <MessageCenter spaces={spaces} />
           {/* Beside the messages and for the same reason: a reminder set
               on one page has to go off on whichever page its owner is
               looking at when the time comes, the admin panel included. */}

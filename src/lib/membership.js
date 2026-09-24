@@ -113,6 +113,25 @@ export function broadcastHere(message, spaceId, perDashboard) {
   return from === null || from === (spaceId || DEFAULT_SPACE)
 }
 
+/**
+ * Which dashboard a message belongs to.
+ *
+ * EVERY message now carries the dashboard it was sent from -- a chat with
+ * Ravi in the Sales dashboard is not the chat with Ravi in the Service
+ * one, the same way nothing else is shared between dashboards unless an
+ * admin shares it. One sent before that carries none and belongs to the
+ * first dashboard, where everything made before dashboards existed lives.
+ */
+export function messageSpace(message) {
+  const id = message?.space
+  return typeof id === 'string' && id.trim() ? id.trim() : DEFAULT_SPACE
+}
+
+/** Is this message part of this dashboard's chat? */
+export function messageHere(message, spaceId) {
+  return messageSpace(message) === (spaceId || DEFAULT_SPACE)
+}
+
 /** The list with this dashboard in it, once. */
 export function withSpace(list, spaceId) {
   const want = spaceId || DEFAULT_SPACE

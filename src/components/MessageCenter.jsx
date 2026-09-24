@@ -14,8 +14,13 @@ import {
   toneOf,
   whenText,
 } from '../lib/messages'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
+import { useSpace } from '../context/SpaceContext.jsx'
 import { useMessageActions, useMessages, usePeople } from '../hooks/useMessages'
+import { elsewhereFor, elsewhereTotal, requestChat, takeChat } from '../lib/chatElsewhere'
+import { messageSpace } from '../lib/membership'
+import { conversationIdOf } from '../lib/conversations'
 import Conversations from './Conversations.jsx'
 import SharedRowCard from './SharedRowCard.jsx'
 import { draftFor } from '../lib/conversations'
@@ -63,13 +68,18 @@ const styleFor = (tone) => TONE_STYLE[tone] || TONE_STYLE.fyi
  * On the shell rather than on the dashboard: a message about the workspace
  * should not vanish because somebody navigated to the admin panel.
  */
-export default function MessageCenter() {
+export default function MessageCenter({ spaces = [] }) {
   const { userDoc } = useAuth()
-  const { messages, error } = useMessages()
+  const { messages, allMessages, error } = useMessages()
   const { send, markRead, dismiss, reply, unsend, sender } = useMessageActions()
   const { people, byId } = usePeople()
+  const { spaceId } = useSpace()
+  const navigate = useNavigate()
 
   const [inboxOpen, setInboxOpen] = useState(false)
+  // The conversation to open the panel on, when arriving from another
+  // dashboard's notification.
+  const [startId, setStartId] = useState(null)
 
   /**
    * When each message was minimised.
@@ -104,6 +114,41 @@ export default function MessageCenter() {
   // it is honestly what it looks like -- the centre simply does not appear.
   const mayReceive = canReceiveMessages(userDoc)
   const maySend = canSendMessages(userDoc)
+
+  // --- the other dashboards ------------------------------------------------
+  // Each dashboard has its own chats, but somebody in two of them still has
+  // to hear about a message in the one they are not looking at. Only the
+  // dashboards they may open. See lib/chatElsewhere.js.
+  const elsewhere = useMemo(
+    () => elsewhereFor(allMessages, uid, spaceId, spaces),
+    [allMessages, uid, spaceId, spaces]
+  )
+  const elsewhereCount = elsewhereTotal(elsewhere)
+  const spaceName = useMemo(() => Object.fromEntries((spaces || []).map((s) => [s.id, s.name || 'Dashboard'])), [spaces])
+  // Put away for now, per dashboard, at the count it had -- a new message
+  // there brings the card back.
+  const [elsewhereHidden, setElsewhereHidden] = useState({})
+  const elsewhereShown = elsewhere.filter((row) => (elsewhereHidden[row.spaceId] ?? -1) < row.count)
+
+  /** Go to that dashboard, with its chat open -- on this conversation if given. */
+  const openElsewhere = useCallback(
+    (targetSpace, conversationId = null) => {
+      requestChat(targetSpace, conversationId)
+      setInboxOpen(false)
+      navigate(`/s/${targetSpace}`)
+    },
+    [navigate]
+  )
+
+  // Arrived here from another dashboard's card or notification: open the
+  // chat it asked for. Asked again whenever the dashboard changes, because
+  // this centre may be the one that stayed mounted through the switch.
+  useEffect(() => {
+    const request = takeChat(spaceId)
+    if (!request) return
+    setStartId(request.conversationId)
+    setInboxOpen(true)
+  }, [spaceId])
 
   /**
    * Typing into a conversation.
@@ -157,9 +202,10 @@ export default function MessageCenter() {
    * re-render a second forever to catch an event that happens twice a day.
    */
   const lastCount = useRef(0)
+  const ringCount = unread + elsewhereCount
   useEffect(() => {
-    const grew = unread > lastCount.current
-    lastCount.current = unread
+    const grew = ringCount > lastCount.current
+    lastCount.current = ringCount
     if (!grew) return undefined
     setRinging(true)
     // Cleared rather than left on: an element that is permanently mid-
@@ -167,7 +213,7 @@ export default function MessageCenter() {
     // silence.
     const timer = setTimeout(() => setRinging(false), 2600)
     return () => clearTimeout(timer)
-  }, [unread])
+  }, [ringCount])
 
   const dueIn = useMemo(() => nextNagIn(messages, uid, snoozed, now), [messages, uid, snoozed, now])
   useEffect(() => {
@@ -217,7 +263,10 @@ export default function MessageCenter() {
 
   useEffect(() => {
     if (permission !== 'granted') return
-    const due = pendingNotifications(messages, uid, {
+    // This dashboard's, and those of the other dashboards this person may
+    // open -- pressing one of those takes them there, chat open.
+    const reachable = allMessages.filter((m) => messageSpace(m) === spaceId || spaceName[messageSpace(m)])
+    const due = pendingNotifications(reachable, uid, {
       notified: notified.current,
       visible,
       since: sessionStart.current,
@@ -233,13 +282,21 @@ export default function MessageCenter() {
       notified.current.add(event.key)
       // The context is what lets a notification say WHERE it came from, who
       // actually wrote it, and show their face -- see lib/notify.js.
-      raise(event.message, toneOf(event.message), () => setInboxOpen(true), {
-        uid,
-        usersById: byId,
-        reply: event.reply,
-      })
+      const from = messageSpace(event.message)
+      const here = from === spaceId
+      raise(
+        event.message,
+        toneOf(event.message),
+        here ? () => setInboxOpen(true) : () => openElsewhere(from, conversationIdOf(event.message, uid)),
+        {
+          uid,
+          usersById: byId,
+          reply: event.reply,
+          dashboard: here ? '' : spaceName[from],
+        }
+      )
     }
-  }, [messages, uid, visible, permission, byId])
+  }, [allMessages, spaceId, spaceName, openElsewhere, uid, visible, permission, byId])
 
   // The count in the tab title. No permission, survives a denied prompt, and
   // it is what somebody actually sees glancing along a row of tabs.
@@ -284,6 +341,16 @@ export default function MessageCenter() {
             bell and not as part of it. `tabular-nums` keeps 1 and 11 the
             same width, so the badge does not jump about as the count
             changes. */}
+        {/* Waiting in OTHER dashboards: a smaller badge on the other
+            side, so "3 here" and "2 elsewhere" are never one number. */}
+        {elsewhereCount > 0 && (
+          <span
+            title={`${elsewhereCount} waiting in your other dashboards`}
+            className="pointer-events-none absolute -left-1.5 -top-1.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-white bg-sky-500 px-1 text-[9px] font-bold leading-none text-white shadow-sm tabular-nums"
+          >
+            {elsewhereCount > 99 ? '99+' : elsewhereCount}
+          </span>
+        )}
         {unread > 0 && (
           <span
             key={unread}
@@ -321,6 +388,42 @@ export default function MessageCenter() {
             }
           }}
         />
+      )}
+
+      {/* Waiting in another dashboard. On the left of the bell, clear of
+          the toasts, one line per dashboard: press to go there with its
+          chat open. */}
+      {elsewhereShown.length > 0 && (
+        <div className="no-print fixed bottom-4 right-[4.25rem] z-40 flex max-w-[calc(100vw-6rem)] flex-col items-end gap-1.5">
+          {elsewhereShown.slice(0, 3).map((row) => (
+            <div
+              key={row.spaceId}
+              className="flex items-center gap-1 rounded-full border border-sky-200 bg-white/95 py-1 pl-3 pr-1 text-[11px] shadow-lg backdrop-blur"
+            >
+              <button
+                onClick={() => openElsewhere(row.spaceId)}
+                className="flex min-w-0 items-center gap-1.5 text-left text-slate-600 hover:text-sky-700"
+                title={`Open ${row.name} and its chats`}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" />
+                <span className="truncate">
+                  <strong className="font-semibold text-slate-700">{row.count}</strong>{' '}
+                  {row.count === 1 ? 'message' : 'messages'} in <strong className="font-semibold">{row.name}</strong>
+                  {row.owed > 0 && <span className="text-amber-600"> · {row.owed} to answer</span>}
+                </span>
+                <span className="shrink-0 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-semibold text-white">Open</span>
+              </button>
+              <button
+                onClick={() => setElsewhereHidden((all) => ({ ...all, [row.spaceId]: row.count }))}
+                className="shrink-0 rounded-full p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-500"
+                aria-label={`Hide the ${row.name} reminder`}
+                title="Hide until something new arrives there"
+              >
+                <X size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       {error && (
@@ -387,7 +490,13 @@ export default function MessageCenter() {
           people={people}
           byId={byId}
           maySend={maySend}
-          onClose={() => setInboxOpen(false)}
+          initialId={startId}
+          elsewhere={elsewhere}
+          onOpenSpace={openElsewhere}
+          onClose={() => {
+            setInboxOpen(false)
+            setStartId(null)
+          }}
           onRead={markRead}
           onSend={sendInChat}
           onUnsend={unsend}

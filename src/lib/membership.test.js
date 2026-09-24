@@ -307,11 +307,12 @@ test('switching it on waits for every grant to be read', () => {
   assert.ok(panel.includes('backfillPlan(users, allPages, accessMap, accessId)'))
 })
 
-test('the chat roster and broadcasts follow the dashboard, names do not', () => {
+test('the chat roster and every chat follow the dashboard, names do not', () => {
   const hook = src('src/hooks/useMessages.js')
   assert.ok(hook.includes('people.filter((p) => inRoster(p, spaceId, perDashboard))'))
-  assert.ok(hook.includes('if (broadcastHere(m, spaceId, perDashboard)) byId.set(m.id, m)'))
-  assert.ok(hook.includes('else document.space = spaceId'), 'a broadcast is stamped with where it was sent')
+  assert.ok(hook.includes('allMessages.filter((m) => messageHere(m, spaceId))'))
+  assert.ok(hook.includes('document.space = spaceId'), 'every message is stamped with where it was sent')
+  assert.ok(!hook.includes('else document.space = spaceId'), 'not only broadcasts')
   // Everyone, so a name in an old conversation or on a call still resolves.
   assert.ok(hook.includes('const byId = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p])), [people])'))
 })
@@ -331,4 +332,16 @@ test('a spreadsheet lent to a dashboard stays its owner', () => {
 test('going back to sharing every filter deletes the field rather than skipping it', () => {
   const panel = src('src/pages/admin/SpacesPanel.jsx')
   assert.ok(panel.includes('filtersFrom: deleteField()'))
+})
+
+test('each dashboard has its own chats', async () => {
+  const { messageHere, messageSpace } = await import('./membership.js')
+  const dm = { audience: 'people', to: ['u1', 'u2'], space: 'sp_sales' }
+  assert.equal(messageHere(dm, 'sp_sales'), true)
+  assert.equal(messageHere(dm, 'sp_ops'), false, 'the same two people, a different dashboard: a different chat')
+  assert.equal(messageHere({ audience: 'all', space: 'sp_ops' }, 'sp_sales'), false)
+  // Sent before messages carried a dashboard: the first dashboard's.
+  assert.equal(messageSpace({ audience: 'people' }), 'main')
+  assert.equal(messageHere({ audience: 'all' }, 'main'), true)
+  assert.equal(messageHere({ audience: 'all', space: '' }, 'sp_ops'), false)
 })

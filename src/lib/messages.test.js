@@ -458,7 +458,7 @@ test('the body is bounded in the rules as well as in the form', () => {
 test('it is mounted on the shell, not on a page', () => {
   // A message about the workspace should not vanish because somebody
   // navigated to the admin panel.
-  assert.ok(shell.includes('<MessageCenter />'))
+  assert.ok(shell.includes('<MessageCenter spaces={spaces} />'))
 })
 
 test('the sender is a recipient of their own message', () => {

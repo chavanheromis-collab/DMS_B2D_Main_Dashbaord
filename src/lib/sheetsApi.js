@@ -58,9 +58,11 @@ async function apiFetch(idToken, url, options = {}) {
  * per spreadsheet before replying. Pass none to read everything the page is
  * allowed. Returns { tabs: { [ref]: { headers, rows, error? } } }.
  */
-export async function fetchPageData(idToken, pageId, refs) {
+export async function fetchPageData(idToken, pageId, refs, { asUser = null } = {}) {
   const params = new URLSearchParams({ page: pageId })
   if (refs?.length) params.set('refs', refs.join(','))
+  // "View as": an admin asking for the rows this person would be sent.
+  if (asUser) params.set('asUser', asUser)
   return apiFetch(idToken, `/api/sheets?${params.toString()}`)
 }
 

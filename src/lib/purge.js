@@ -98,10 +98,10 @@ export function spacePurgePlan(spaceId, snap = {}) {
     }
   }
 
-  // Its announcements. A message to named people is between persons and
-  // does not belong to a dashboard, so it stays.
+  // Its chats -- announcements and conversations alike, since each
+  // dashboard has its own. See `messageHere` in lib/membership.js.
   for (const m of messages) {
-    if (m.audience === 'all' && m.space === spaceId) {
+    if (m.space === spaceId) {
       plan.deletes.push(`messages/${m.id}`)
       bump(plan, 'messages')
     }
