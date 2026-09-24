@@ -99,3 +99,27 @@ export async function getAccess(uid, page) {
 
   return { isAdmin, isActive, canView, editable, downloadable, rowOps }
 }
+
+/**
+ * A signed-in person who has also been LET IN.
+ *
+ * `requireUser` proves only that somebody holds a Google account, which
+ * anybody can -- and a new account is `pending` until an admin approves
+ * it. Every endpoint that touches the business's Drive has to ask the
+ * second question too, or an unapproved stranger can use it. The same
+ * rule firestore.rules applies (`isApproved`), so the two cannot disagree.
+ *
+ * Returns the decoded token, the profile, and whether they are an admin.
+ */
+export async function requireApproved(req) {
+  const decoded = await requireUser(req)
+  const snap = await adminDb.doc(`users/${decoded.uid}`).get()
+  const profile = snap.exists ? snap.data() : null
+  const isAdmin = profile?.role === 'admin'
+  if (!isAdmin && profile?.status !== 'active') {
+    const err = new Error('Your account has not been approved')
+    err.statusCode = 403
+    throw err
+  }
+  return { decoded, profile, isAdmin }
+}

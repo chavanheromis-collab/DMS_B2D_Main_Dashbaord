@@ -21,7 +21,6 @@ import {
   dayKey,
   firstUnreadKey,
   dayLabel,
-  draftFor,
   entriesOf,
   kindOf,
   membersOf,

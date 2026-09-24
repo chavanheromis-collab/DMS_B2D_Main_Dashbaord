@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { valuesForRef } from '../lib/columnValues'
 import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc } from 'firebase/firestore'
@@ -14,6 +14,8 @@ import { normalizeControls } from '../lib/pageControls'
 import { computedFor, computedHeaders } from '../lib/computed'
 import { useNamedFilters } from '../hooks/useNamedFilters'
 import { stripUndefined } from '../lib/firestoreSafe'
+import { conflictNames, mergeLayout } from '../lib/listMerge'
+import { saveLayoutMerged } from '../lib/pageSave'
 import { Btn, Select, WorkspaceCtx, stableEqual } from './admin/ui.jsx'
 import DataSourcesPanel from './admin/DataSourcesPanel.jsx'
 import PagesPanel from './admin/PagesPanel.jsx'
@@ -45,6 +47,20 @@ const SECTIONS = [
  * widgets, filters and buttons belong to ONE page and are edited as a local
  * draft so a half-built widget is never pushed live mid-edit.
  */
+/**
+ * A stored page as the panel edits it. One function, used both for what is
+ * live and for what the publish transaction reads, so the three layouts a
+ * merge compares are always the same shape.
+ */
+function layoutOf(page) {
+  return {
+    widgets: page?.widgets || [],
+    controls: normalizeControls(page),
+    views: page?.views || [],
+    hideSearch: !!page?.hideSearch,
+  }
+}
+
 export default function Admin() {
   // Which dashboard is being administered. Everything on this screen --
   // the sheet connections, the pages, the entrance -- belongs to one of
@@ -85,18 +101,35 @@ export default function Admin() {
   // filters and buttons were merged is stitched together on read; the stored
   // document is only rewritten when the admin actually publishes, so merely
   // opening a page never modifies it.
-  const liveLayout = useMemo(
-    () => ({
-      widgets: page?.widgets || [],
-      controls: normalizeControls(page),
-      views: page?.views || [],
-      hideSearch: !!page?.hideSearch,
-    }),
-    [page]
-  )
+  const liveLayout = useMemo(() => layoutOf(page), [page])
 
+  // The live layout the draft was built on -- the `base` of every merge.
+  const baseRef = useRef({ pageId: '', layout: EMPTY_LAYOUT })
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  // Widgets somebody else changed that this draft had changed too. Named on
+  // screen, because the draft's version is the one that will be published.
+  const [clash, setClash] = useState([])
+
+  // A different page starts a fresh draft. The SAME page changing under the
+  // draft -- a colleague saving, or this admin editing it on the canvas in
+  // another tab -- used to replace the draft whole, and a half-built widget
+  // vanished without a word. Now the outside change is merged in and the
+  // draft's own edits are kept. See lib/listMerge.js.
   useEffect(() => {
-    setDraft(liveLayout)
+    const base = baseRef.current
+    if (base.pageId !== pageId) {
+      setDraft(liveLayout)
+      setClash([])
+    } else if (stableEqual(draftRef.current, base.layout)) {
+      setDraft(liveLayout)
+    } else {
+      const { layout, conflicts } = mergeLayout(base.layout, draftRef.current, liveLayout)
+      setDraft(layout)
+      const names = conflictNames(conflicts, liveLayout)
+      if (names.length) setClash(names)
+    }
+    baseRef.current = { pageId, layout: liveLayout }
   }, [pageId, liveLayout])
 
   const dirty = useMemo(() => !stableEqual(draft, liveLayout), [draft, liveLayout])
@@ -206,7 +239,15 @@ export default function Admin() {
     if (!page) return
     // Publishing completes the merge: the legacy arrays are emptied so the
     // document has one source of truth rather than two that could drift.
-    await setDoc(doc(db, 'dashboards', page.id), stripUndefined({ ...draft, filters: [], buttons: [] }), { merge: true })
+    //
+    // Merged against the page as it is at the moment of writing, inside a
+    // transaction -- so a colleague's save in the last few seconds survives
+    // this one rather than being published over. See lib/pageSave.js.
+    const { conflicts } = await saveLayoutMerged(page.id, baseRef.current.layout, draft, layoutOf, {
+      filters: [],
+      buttons: [],
+    })
+    setClash(conflictNames(conflicts, draft))
     setSavedAt(new Date())
   }
 
@@ -282,6 +323,18 @@ export default function Admin() {
               </span>
             ) : (
               savedAt && <span className="text-[11px] text-emerald-600">Saved {savedAt.toLocaleTimeString()}</span>
+            )}
+            {clash.length > 0 && (
+              <span
+                className="flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700"
+                title="Somebody else saved changes to these while you were editing them. Your version is the one kept."
+              >
+                Also changed by someone else: {clash.slice(0, 3).join(', ')}
+                {clash.length > 3 ? ` +${clash.length - 3}` : ''}
+                <button onClick={() => setClash([])} className="ml-1 underline" aria-label="Dismiss">
+                  ok
+                </button>
+              </span>
             )}
             <div className="ml-auto flex gap-2">
               <Btn onClick={() => setDraft(liveLayout)} disabled={!dirty}>

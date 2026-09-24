@@ -25,6 +25,7 @@ import { freshArrival } from '../lib/arrival'
 import { confirmAndPurge } from '../lib/purgeClient'
 import ChooserIntro, { useChooserIntro } from '../components/ChooserIntro.jsx'
 import SpaceIcon from '../components/SpaceIcon.jsx'
+import DraftInput from '../components/DraftInput.jsx'
 
 /**
  * The way in's own settings, on the screen it leads to.
@@ -464,25 +465,27 @@ function TileEditor({ space, accent, pages, dragging, over, onSave, onDelete, on
                       className="home-mark h-16 w-16 rounded-2xl border shadow-inner transition-transform duration-500 group-hover:scale-105"
                       ground={false}
                     />
-        <input
+        <DraftInput
           value={space.icon || ''}
-          onChange={(e) => set({ icon: e.target.value.slice(0, 2) })}
+          format={(v) => v.slice(0, 2)}
+          onCommit={(v) => set({ icon: v })}
           placeholder="🏠"
           title="An emoji. An icon image below wins over it."
           className="home-field w-11 shrink-0 rounded-lg border px-1 py-1.5 text-center text-base"
         />
       </div>
 
-      <input
+      <DraftInput
         value={space.name || ''}
-        onChange={(e) => set({ name: e.target.value })}
+        onCommit={(v) => set({ name: v })}
         placeholder="Dashboard name"
         className="home-field w-full rounded-lg border px-2 py-1.5 text-[13px]"
       />
 
-      <input
+      <DraftInput
         value={space.iconUrl || ''}
-        onChange={(e) => set({ iconUrl: e.target.value.trim() })}
+        format={(v) => v.trim()}
+        onCommit={(v) => set({ iconUrl: v })}
         placeholder="Icon image link"
         title="A square image, drawn as this dashboard's app icon. Blank uses the emoji."
         className="home-field w-full rounded-lg border px-2 py-1 text-[10px]"

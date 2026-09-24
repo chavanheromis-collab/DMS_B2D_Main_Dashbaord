@@ -12,6 +12,10 @@ const MEDALS = ['🥇', '🥈', '🥉']
  *
  * Clicking a row cross-filters the dashboard to that value.
  */
+// One empty list for every leaderboard without metrics. A fresh `[]` each
+// render would make the ranking below regroup every row on every render.
+const NO_METRICS = []
+
 export default function LeaderboardWidget({
   widget,
   rows,
@@ -22,7 +26,7 @@ export default function LeaderboardWidget({
   canExport = false,
   dateOrder = 'DMY',
 }) {
-  const metrics = widget.metrics || []
+  const metrics = widget.metrics || NO_METRICS
 
   const ranked = useMemo(() => {
     const source = widget.ignoreFilters ? unfilteredRows : rows

@@ -359,7 +359,8 @@ test('you can only stamp yourself, only these two fields, only with the server t
   const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8')
   const block = strip(rules.slice(rules.indexOf('match /presence/'), rules.indexOf('match /access/')))
   assert.ok(block.length > 0, 'no presence rule')
-  assert.ok(block.includes('allow read: if isSignedIn();'))
+  // Who is online is a colleague's business, not a pending sign-up's.
+  assert.ok(block.includes('allow read: if isApproved();'))
   assert.ok(block.includes('allow create, update: if isSelf(userId) &&'))
   assert.ok(block.includes("request.resource.data.keys().hasOnly(['presenceState', 'lastSeenAt'])"))
   assert.ok(block.includes("request.resource.data.presenceState in ['open', 'closed']"))

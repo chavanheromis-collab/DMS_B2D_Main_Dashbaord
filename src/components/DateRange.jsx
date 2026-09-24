@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 import {
@@ -67,7 +67,10 @@ export default function DateRange({ control, value, onChange, fill = '', sized =
   // is display only, and the filter resolves the period again for itself
   // when it runs, so a tab left open overnight is never showing one day and
   // filtering by another.
-  const range = useMemo(() => dateWindow(v, { fyStart }), [v.preset, v.from, v.to, fyStart])
+  // Not memoised, deliberately: keyed on the value alone, "Today" left open
+  // past midnight kept drawing yesterday, because nothing it was keyed on
+  // had changed. One small calculation per render is the cheaper mistake.
+  const range = dateWindow(v, { fyStart })
 
   const [month, setMonth] = useState(() => openingMonth(range))
 

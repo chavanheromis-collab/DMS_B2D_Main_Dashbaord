@@ -503,8 +503,8 @@ test('a folder nobody shared says exactly what to do about it', () => {
   assert.ok(api.includes('press Share'))
 })
 
-test('the route is signed in, and read-only', () => {
-  assert.ok(route.includes('await requireUser(req)'))
+test('the route is behind approval, and read-only', () => {
+  assert.ok(route.includes('await requireApproved(req)'))
   assert.ok(route.includes("if (req.method !== 'GET')"))
 })
 

@@ -6,7 +6,6 @@ import {
   NUMBER_FORMATS,
   PALETTE,
   STAGE_PALETTE,
-  TABLE_CONTROL_KINDS,
   aggNeedsColumn,
   uid,
 } from '../../lib/config'
@@ -14,7 +13,6 @@ import { DATE_BUCKETS, bucketNeeds, looksLikeDateColumn } from '../../lib/dataUt
 import {
   DEFAULT_STAGE_WIDTH,
   MAX_DEPTH,
-  MAX_STAGE_HEIGHT,
   MAX_STAGE_WIDTH,
   MIN_STAGE_WIDTH,
   KPI_SCOPES,
@@ -37,7 +35,7 @@ import {
 } from '../../lib/trendZoom'
 import { clashingPins, nextPinColor } from '../../lib/valueColors'
 import { DEFAULT_REDUCER, GROUP_SORTS, SORT_REDUCERS, sortsByColumn } from '../../lib/groupSort'
-import { defaultMeasureLabel, emptyMeasure } from '../../lib/pivotMeasures'
+import { MEASURE_FILTERS, defaultMeasureLabel, emptyMeasure, measureFilters } from '../../lib/pivotMeasures'
 import {
   MAX_ROW_RULES,
   ROW_RULES,
@@ -1867,6 +1865,16 @@ function MeasuresEditor({ widget, cols, set }) {
                 options={NUMBER_FORMATS}
                 className="w-40"
               />
+              {/* Filtered or not, per value: "present today" follows the
+                  date, "headcount" does not. Unset is "all", which is what
+                  every value did before -- and removing the choice stores
+                  nothing, rather than the word for the default. */}
+              <Select
+                value={measureFilters(measure)}
+                onChange={(v) => setM({ filters: v === 'all' ? undefined : v })}
+                options={MEASURE_FILTERS}
+                className="w-44"
+              />
               <div className="ml-auto">
                 <RowControls
                   onUp={() => ops.move(i, -1)}
@@ -1887,6 +1895,14 @@ function MeasuresEditor({ widget, cols, set }) {
           drawn from one scale under a number from another would be a lie about both. Blank labels take a sensible
           name (“Sum of Amount”). The footer re-works each total out over the rows shown rather than adding the
           column up, because a column of averages does not add up to an average.
+        </p>
+      )}
+      {measures.length > 0 && (
+        <p className="mt-1 text-[10px] text-slate-400">
+          <strong>Filters</strong> is per value. <em>Ignores page filters</em> leaves out the page's dates, dropdowns
+          and drill-downs but keeps this widget's own rule; <em>Ignores all filters</em> counts every row of the tab.
+          So “Present” can follow the date while “Headcount” stays put. A group shows if any value has rows for it —
+          a department with nobody present still shows its headcount beside a 0.
         </p>
       )}
     </div>

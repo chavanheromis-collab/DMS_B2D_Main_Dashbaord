@@ -9,8 +9,6 @@ import { useImageFallback } from '../hooks/useImageFallback'
 export const BRAND_NAME = import.meta.env?.VITE_BRAND_NAME || 'Chavan Udyog Samuh'
 export const BRAND_TAGLINE = import.meta.env?.VITE_BRAND_TAGLINE || 'Business Intelligence Dashboard'
 
-const DURATION = 2600
-
 /**
  * Has the entrance already played and been dismissed during THIS page load?
  *

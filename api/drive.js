@@ -1,4 +1,4 @@
-import { requireUser } from './_lib/firebaseAdmin.js'
+import { requireApproved } from './_lib/firebaseAdmin.js'
 import { listFolderImages } from './_lib/googleDrive.js'
 
 // ---------------------------------------------------------------------
@@ -21,7 +21,9 @@ import { listFolderImages } from './_lib/googleDrive.js'
 
 export default async function handler(req, res) {
   try {
-    await requireUser(req)
+    // Approved people only: this lists any folder the service account can
+    // see, which is the business's Drive, not a pending sign-up's.
+    await requireApproved(req)
 
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET')

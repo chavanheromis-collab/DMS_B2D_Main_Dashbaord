@@ -149,7 +149,7 @@ export function userPurgePlan(uid, snap = {}) {
   const plan = newPlan()
   const { access = [], prefs = [], messages = [], calls = [], notes = [] } = snap
 
-  plan.deletes.push(`users/${uid}`, `presence/${uid}`)
+  plan.deletes.push(`users/${uid}`, `presence/${uid}`, `noteReach/${uid}`)
 
   for (const doc of access) {
     if (splitId(doc.id)[0] === uid) {

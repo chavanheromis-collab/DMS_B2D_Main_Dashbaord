@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { arrayRemove, arrayUnion, collection, doc, onSnapshot, setDoc } from 'firebase/firestore'
+import { arrayRemove, arrayUnion, collection, deleteDoc, doc, onSnapshot, setDoc } from 'firebase/firestore'
 import {
   ArrowUpDown,
   ChevronDown,
@@ -34,6 +34,7 @@ import {
   withoutSpace,
 } from '../../lib/membership'
 import { usePeopleSettings } from '../../hooks/useWorkspace'
+import { NOTE_REACH } from '../../lib/noteReach'
 import { confirmAndPurge, confirmAndPurgeMany } from '../../lib/purgeClient'
 import { useSpace } from '../../context/SpaceContext.jsx'
 import { DEFAULT_SCOPE, SCOPE_TOKENS, describeScope } from '../../lib/userScope'
@@ -290,6 +291,11 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
         setDoc(doc(db, 'users', uid), { spaces: arrayUnion(spaceOf(page)) }, { merge: true })
       }
     }
+    // Taking a page away takes its remarks away NOW, not at the person's
+    // next page load: the record of which notes they may read is dropped
+    // whole, and the server writes back only what they can still open.
+    // See lib/noteReach.js.
+    if (next?.canView === false) deleteDoc(doc(db, NOTE_REACH, uid)).catch(() => {})
     return setDoc(doc(db, 'access', accessId(uid, pageId)), stripUndefined(next), { merge: true })
   }
 

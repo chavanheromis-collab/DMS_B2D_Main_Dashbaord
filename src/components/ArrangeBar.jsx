@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Paintbrush, Pencil, Pin, PinOff, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { Copy, Paintbrush, Pencil, Pin, PinOff, SlidersHorizontal, Trash2 } from 'lucide-react'
 import WidgetPaint from './WidgetPaint.jsx'
 import { hasChartText } from '../lib/typography'
 

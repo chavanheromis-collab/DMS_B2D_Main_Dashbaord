@@ -196,7 +196,10 @@ test('one panel serves every kind of thing', () => {
   for (const kind of ['widget', 'controls', 'page']) {
     assert.ok(dashboard.includes(`editTarget.kind === '${kind}'`), kind)
   }
-  assert.ok(dashboard.includes('setControls={(next) => writePage({ controls: next })}'))
+  // Typed into a draft and saved after a pause -- not written, and every
+  // row re-filtered, on each keystroke.
+  assert.ok(dashboard.includes('setControls={editControls}'))
+  assert.ok(dashboard.includes('controls={controlsDraft ?? (page.controls || [])}'))
 })
 
 test('the admin forms are given the context they ask for', () => {

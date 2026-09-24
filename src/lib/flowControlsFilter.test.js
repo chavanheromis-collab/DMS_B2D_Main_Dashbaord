@@ -235,12 +235,15 @@ test('the Flow widget is handed its own controls, narrowed per tab, not the raw 
   const dash = read('pages/Dashboard.jsx')
   // Over the map its own rule has already narrowed -- see
   // `applyRowConditionsByTab` -- or the page's map when it has none.
-  assert.ok(dash.includes("applyWidgetControlsByTab(ruledTabs?.rows || rowsByLabel, myControls, myValues, {"))
-  assert.ok(dash.includes("applyWidgetControlsByTab(ruledTabs?.raw || rawRowsByLabel, myControls, myValues, {"))
-  // Both calls are scoped to this widget's own tab and headers, and the
-  // flow still falls back to the raw maps when it has no controls at all.
-  assert.ok(dash.includes('primaryTab: widget.tab,'))
-  assert.ok(dash.includes('headersByTab: headersByLabel,'))
-  assert.ok(/rowsByTab=\{\s*myControls\.length/.test(dash))
-  assert.ok(/rawRowsByTab=\{\s*myControls\.length/.test(dash))
+  // Worked out ONCE per change rather than inline while drawing -- inline,
+  // every render of the page re-filtered every tab and rebuilt the flow.
+  // Pipelines go through the same step: their controls used to do nothing.
+  assert.ok(dash.includes("if ((w.type !== 'pipeline' && w.type !== 'flow') || !(w.controls || []).length) continue"))
+  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts)'))
+  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.raw || rawRowsByLabel, w.controls, controlValues[w.id], opts)'))
+  // Scoped to the widget's own tab and headers, and falling back to the
+  // plain maps when it has no controls at all.
+  assert.ok(dash.includes('const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel }'))
+  assert.ok(dash.includes('rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}'))
+  assert.equal(/applyWidgetControlsByTab\(ruledTabs/.test(dash), false, 'no longer applied inline while drawing')
 })

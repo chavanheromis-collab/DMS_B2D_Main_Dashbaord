@@ -15,8 +15,6 @@ import {
   mediaProblem,
   newCall,
   offerFields,
-  roleOf,
-  sdpOf,
   sharingKey,
   staleCalls,
   supportsCalls,

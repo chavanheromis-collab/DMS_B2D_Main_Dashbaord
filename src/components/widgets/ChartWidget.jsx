@@ -379,7 +379,9 @@ export default function ChartWidget({
     })
   }
 
-  const base = useMemo(() => shape(source), [caps.binned, source, widget, type])
+  // `dateOrder` because `shape` reads it: a page switched from day-first to
+  // month-first must regroup its dates, not keep the old buckets.
+  const base = useMemo(() => shape(source), [caps.binned, source, widget, type, dateOrder])
 
   /**
    * The colour seating: which category sits in which palette seat when
@@ -394,7 +396,7 @@ export default function ChartWidget({
     if (widget.lockColors === false) return null
     if (!needsRoster(source, unfilteredRows)) return null
     return buildRoster(shape(unfilteredRows).map((d) => d.name))
-  }, [widget, type, caps.binned, source, unfilteredRows])
+  }, [widget, type, caps.binned, source, unfilteredRows, dateOrder])
 
   const colorBook = { assignments: widget.seriesColors, palette: widget.palette, roster }
 

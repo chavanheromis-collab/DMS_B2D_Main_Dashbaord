@@ -1,7 +1,24 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { doc, setDoc } from 'firebase/firestore'
-import { AlertTriangle, ArrowUpDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Layers, Move, Palette, Printer, Redo2, RefreshCw, RotateCcw, StickyNote, Undo2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Layers,
+  Palette,
+  Printer,
+  Redo2,
+  RefreshCw,
+  RotateCcw,
+  StickyNote,
+  Undo2,
+  X,
+} from 'lucide-react'
 import { db } from '../firebase'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useSpace } from '../context/SpaceContext.jsx'
@@ -12,6 +29,9 @@ import {
   stampSpace,
 } from '../lib/spaces'
 import { filterPagesFor } from '../lib/membership'
+import { writeListMerged } from '../lib/pageSave'
+import { remember } from '../lib/stableList'
+import { useStableList } from '../hooks/useStableList'
 import StickyNotes from '../components/StickyNotes.jsx'
 import { NotesLayerProvider } from '../context/NotesLayer.jsx'
 import { newNote } from '../lib/stickyNotes'
@@ -20,14 +40,7 @@ import { useWorkspace, useMyAccess } from '../hooks/useWorkspace'
 import { useUserPrefs, usePagePrefs, orderWidgets } from '../hooks/useUserPrefs'
 import { clearRows, copyRowsTo, deleteRows, updateCell, updateCells, SheetsAuthError } from '../lib/sheetsApi'
 import { canAdd, copyRoutesOf, copyTargetsOf } from '../lib/rowOps'
-import {
-  addAllPending,
-  applyPendingByRef,
-  dropPending,
-  newPending,
-  pendingCount,
-  settlePending,
-} from '../lib/pendingEdits'
+import { addAllPending, applyPendingByRef, dropPending, newPending, settlePending } from '../lib/pendingEdits'
 import { applyFilters, buildKeyBridge, filterIsActive, matchesConditions } from '../lib/filterEngine'
 import {
   MULTI_TAB_TYPES,
@@ -46,7 +59,7 @@ import { chromeClass } from '../lib/widgetChrome'
 import { makeWidget, WIDGET_TYPES } from '../lib/newWidget'
 import EditSplit from '../components/EditSplit.jsx'
 import WidgetTypePreview from '../components/WidgetTypePreview.jsx'
-import { hasVariants, variantHint, variantPatch, variantTitle, variantsFor } from '../lib/widgetVariants'
+import { hasVariants, variantHint, variantTitle, variantsFor } from '../lib/widgetVariants'
 import { appliedFilters, printStamp } from '../lib/printView'
 import { buttonAction, holdsState } from '../lib/buttonActions'
 import { exitFullscreen, fullscreenElement, fullscreenSupported, requestFullscreen } from '../lib/deviceFullscreen'
@@ -92,7 +105,7 @@ import { flowBlendRefs, mapFlowBlendRefs } from '../lib/flow'
 import { normalizeKey } from '../lib/dataUtils'
 import { canViewPage, canvasFor, canvasLabelFor, emptyPage, newPageId, sidebarPages, visibleWidgetsFor } from '../lib/workspace'
 import { styleClass, styleVars, withPageTheme } from '../lib/widgetStyle'
-import { DEFAULT_DESIGN, clampDesign, designClass, designVars, moveItem } from '../lib/pageDesign'
+import { clampDesign, designClass, designVars } from '../lib/pageDesign'
 import { mergeVisuals } from '../lib/chartVisuals'
 import { backgroundLayers, sidebarSurface, usesLightText } from '../lib/pageBackground'
 import { applyWidgetControls, applyWidgetControlsByTab, initialControlValues } from '../lib/widgetControls'
@@ -189,6 +202,10 @@ function estimateWidgetHeight(type) {
  * same labels. That is what lets the entire widget layer stay untouched by
  * the move to many spreadsheets: it never learns that refs exist.
  */
+// One empty list for every widget that runs nothing before its join, so
+// the per-widget cache sees the same thing each time. See `remember`.
+const NO_CONDITIONS = []
+
 export default function Dashboard() {
   const { pageId } = useParams()
   const navigate = useNavigate()
@@ -307,11 +324,20 @@ export default function Dashboard() {
   const noteSize = useCallback((id, width, height, layout) => {
     setSizes((prev) => {
       const was = prev[id]
+      // Within a pixel is the same place. Missing on both sides is too.
+      const near = (a, b) => (a == null || b == null ? a == b : Math.abs(a - b) <= 1)
+      // Position counts as well as size. Comparing size alone kept the box
+      // of a widget that had MOVED without resizing -- and the stale left
+      // and top are exactly what "switch to a free canvas" rebuilds from.
       if (
         was &&
-        Math.abs(was.width - width) <= 1 &&
-        Math.abs(was.height - height) <= 1 &&
-        was.spanWidth === layout?.spanWidth
+        near(was.width, width) &&
+        near(was.height, height) &&
+        was.spanWidth === layout?.spanWidth &&
+        was.span === layout?.span &&
+        near(was.left, layout?.left) &&
+        near(was.top, layout?.top) &&
+        near(was.canvasWidth, layout?.canvasWidth)
       ) {
         return prev
       }
@@ -479,7 +505,7 @@ export default function Dashboard() {
   // Ordered by this user's own numbers, then the admin's order FOR THIS
   // USER, then the page default. See lib/widgetOrder.js for why in that
   // order.
-  const allowedWidgets = useMemo(
+  const allowedWidgetsFresh = useMemo(
     () =>
       orderWidgets(
         // The unsaved edit is merged in HERE, before anything reads the
@@ -499,6 +525,10 @@ export default function Dashboard() {
       ),
     [page, levelWidgets, access, isAdmin, widgetOrder, editDraft]
   )
+  // Every widget nobody touched keeps the object it had, so typing in ONE
+  // widget's editor recalculates that widget -- not every chart, pivot and
+  // blend on the page. See lib/stableList.js.
+  const allowedWidgets = useStableList(allowedWidgetsFresh)
 
   // Controls that the admin gave a default value open already applied.
   //
@@ -800,10 +830,14 @@ export default function Dashboard() {
 
   // The layout, rewritten so every `tab` / `secondaryTab` holds a label.
   // From here down, nothing knows refs exist.
-  const view = useMemo(
+  const viewFresh = useMemo(
     () => mapTabFields({ widgets: allowedWidgets, controls: pageControls }, labelFor),
     [allowedWidgets, pageControls, labelFor]
   )
+  // Relabelling copies every widget; unchanged ones are handed back as the
+  // objects they already were, for the same reason as above.
+  const viewWidgets = useStableList(viewFresh.widgets)
+  const view = useMemo(() => ({ ...viewFresh, widgets: viewWidgets }), [viewFresh, viewWidgets])
 
   /**
    * The rows each control reads its OPTIONS -- or its range -- from: the
@@ -863,11 +897,26 @@ export default function Dashboard() {
   // widgets as stored (tabs as refs) and the drawing on the same widgets
   // with tabs renamed to labels -- each half is taken from the copy its
   // own rows are keyed by. See `blendSplit` in lib/rowConditions.js.
+  //
+  // Each of these is KEPT per widget until that widget's own inputs change
+  // (see `remember`): the page recalculates them whenever any widget
+  // changes, and redoing every widget's join because one caption was typed
+  // into was most of the lag of editing.
+  const beforeCache = useRef(new WeakMap())
+  const afterCache = useRef(new WeakMap())
+  const blendCache = useRef(new WeakMap())
+  const ruledCache = useRef(new WeakMap())
+  const controlledCache = useRef(new WeakMap())
+  const ownControlsCache = useRef(new WeakMap())
+  const ownControlsRawCache = useRef(new WeakMap())
+
   const beforeJoinByWidget = useMemo(() => {
     const out = {}
     for (const w of allowedWidgets) {
       if (!blendIsReady(w.blend)) continue
-      const { before } = blendSplit(w, scopedByRef[w.tab]?.headers || [], scopedByRef[w.blend.ref]?.headers || [])
+      const leftH = scopedByRef[w.tab]?.headers
+      const rightH = scopedByRef[w.blend.ref]?.headers
+      const before = remember(beforeCache.current, w, [leftH, rightH], () => blendSplit(w, leftH || [], rightH || []).before)
       if (before.length) out[w.id] = before
     }
     return out
@@ -877,7 +926,9 @@ export default function Dashboard() {
     const out = {}
     for (const w of view.widgets) {
       if (!blendIsReady(w.blend)) continue
-      out[w.id] = blendSplit(w, headersByLabel[w.tab] || [], scopedByRef[w.blend.ref]?.headers || []).rest
+      const leftH = headersByLabel[w.tab]
+      const rightH = scopedByRef[w.blend.ref]?.headers
+      out[w.id] = remember(afterCache.current, w, [leftH, rightH], () => blendSplit(w, leftH || [], rightH || []).rest)
     }
     return out
   }, [view.widgets, headersByLabel, scopedByRef])
@@ -889,11 +940,20 @@ export default function Dashboard() {
       // `rows` is always the filtered join and `unfiltered` always the raw
       // one; each widget then picks between them according to its own
       // `ignoreFilters` setting, exactly as it does for an unblended tab.
+      const before = beforeJoinByWidget[w.id] || NO_CONDITIONS
+      const deps = [
+        filteredByRef[w.tab],
+        filteredByRef[w.blend.ref],
+        scopedByRef[w.tab],
+        scopedByRef[w.blend.ref],
+        before,
+        dateOrder,
+      ]
+      out[w.id] = remember(blendCache.current, w, deps, () => {
       const left = filteredByRef[w.tab] || []
-      const before = beforeJoinByWidget[w.id] || []
       const match = w.rowMatch === 'any' ? 'any' : 'all'
       const right = narrowRows(filteredByRef[w.blend.ref] || [], before, match, dateOrder)
-      out[w.id] = {
+      return {
         rows: blendRows(left, right, w.blend, scopedByRef[w.blend.ref]?.headers || [], dateOrder),
         headers: blendedHeaders(
           scopedByRef[w.tab]?.headers || [],
@@ -909,7 +969,21 @@ export default function Dashboard() {
           scopedByRef[w.blend.ref]?.headers || [],
           dateOrder
         ),
+        // Before ANY filter -- not even the conditions this widget runs on
+        // its second tab before the join. Only a pivot value set to "ignores
+        // all filters" reads it, so it is only joined when one is.
+        bare:
+          before.length && (w.measures || []).some((m) => m?.filters === 'none')
+            ? blendRows(
+                scopedByRef[w.tab]?.rows || [],
+                scopedByRef[w.blend.ref]?.rows || [],
+                w.blend,
+                scopedByRef[w.blend.ref]?.headers || [],
+                dateOrder
+              )
+            : null,
       }
+      })
     }
     return out
   }, [allowedWidgets, filteredByRef, scopedByRef, beforeJoinByWidget, dateOrder])
@@ -924,13 +998,38 @@ export default function Dashboard() {
     const out = {}
     for (const w of view.widgets) {
       if (!MULTI_TAB_TYPES.includes(w.type) || !hasRowConditions(w)) continue
-      out[w.id] = {
+      out[w.id] = remember(ruledCache.current, w, [rowsByLabel, rawRowsByLabel, headersByLabel, dateOrder], () => ({
         rows: applyRowConditionsByTab(rowsByLabel, w, headersByLabel, dateOrder),
         raw: applyRowConditionsByTab(rawRowsByLabel, w, headersByLabel, dateOrder),
-      }
+      }))
     }
     return out
   }, [view.widgets, rowsByLabel, rawRowsByLabel, headersByLabel, dateOrder])
+
+  // A pipeline's and a flow's OWN controls, over the map their rule left.
+  //
+  // A pipeline was handed the page's map untouched, so the control bar
+  // drawn above it did nothing at all -- the gap a flow had before it was
+  // given its controls. And the flow's were applied INLINE while drawing:
+  // every render of the page re-filtered every tab and handed the flow new
+  // maps, so it rebuilt its whole diagram on each keystroke and hover.
+  // Worked out here, once per change, for both.
+  const controlledTabsByWidget = useMemo(() => {
+    const out = {}
+    for (const w of view.widgets) {
+      if ((w.type !== 'pipeline' && w.type !== 'flow') || !(w.controls || []).length) continue
+      const ruled = ruledTabsByWidget[w.id]
+      const deps = [ruled, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues[w.id], dateOrder]
+      out[w.id] = remember(controlledCache.current, w, deps, () => {
+        const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel }
+        return {
+          rows: applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts),
+          raw: applyWidgetControlsByTab(ruled?.raw || rawRowsByLabel, w.controls, controlValues[w.id], opts),
+        }
+      })
+    }
+    return out
+  }, [view.widgets, ruledTabsByWidget, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues, dateOrder])
 
   // --- Interaction -------------------------------------------------------
   /**
@@ -1047,7 +1146,10 @@ export default function Dashboard() {
     })
   }
 
-  function resetFilters() {
+  // Both kept between renders: the button handler below lists them, and as
+  // plain functions they made it -- and everything it is handed to -- new
+  // on every render of the page.
+  const resetFilters = useCallback(() => {
     // Back to the page's OWN starting state, not to blank -- a control the
     // admin gave a default is meant to be on, and "Reset" that turned it off
     // would leave the dashboard in a state the admin never designed.
@@ -1058,18 +1160,18 @@ export default function Dashboard() {
     // Pinned ones stay. Reset puts the page back to how the admin designed
     // it, and a page whose viewer drives it was designed that way.
     setCrossFilters((c) => c.filter((x) => x.pinned))
-  }
+  }, [pageControls])
 
   /**
    * A saved view replaces the whole control state rather than merging into
    * it, so clicking one always lands you somewhere predictable instead of
    * somewhere that depends on what you had set before.
    */
-  function applyView(view) {
+  const applyView = useCallback((view) => {
     setFilterValues(view.values || {})
     setActiveButtonIds(view.buttons || [])
     setCrossFilters((c) => c.filter((x) => x.pinned))
-  }
+  }, [])
 
   // Page controls the admin gave a default open already applied. Keyed on
   // the control ids so re-rendering doesn't keep resetting what the user set.
@@ -1128,7 +1230,9 @@ export default function Dashboard() {
     const widgets = atLevel((list) => list.map((w) => (w.id === widgetId ? { ...w, style } : w)))
     setSavingLayout(true)
     try {
-      await setDoc(doc(db, 'dashboards', page.id), stripUndefined({ widgets }), { merge: true })
+      // Merged, not written whole: a colleague's change to ANOTHER widget in
+      // the same moment must survive this one. See lib/pageSave.js.
+      await writeList('widgets', page.widgets || [], widgets)
     } finally {
       setSavingLayout(false)
     }
@@ -1162,11 +1266,20 @@ export default function Dashboard() {
     const controls = (page.controls || []).map((c) => (c.id === controlId ? { ...c, ...clean } : c))
     setSavingLayout(true)
     try {
-      await setDoc(doc(db, 'dashboards', page.id), stripUndefined({ controls }), { merge: true })
+      await writeList('controls', page.controls || [], controls)
     } finally {
       setSavingLayout(false)
     }
   }
+
+  // The latest copy of the page the live listener has delivered -- which
+  // includes this browser's own saves still on their way. A save that was
+  // worked out a moment ago (a pause-then-save timer, an undo step) merges
+  // against THIS, not against the copy it happened to be worked out from.
+  const latestPage = useRef(page)
+  latestPage.current = page
+  const writeList = (field, base, mine) =>
+    writeListMerged(page.id, field, base, mine, latestPage.current?.[field] || [])
 
   /** The page's widget list, rewritten. One writer for every action. */
   /** One field of the page document, written the way widgets are. */
@@ -1190,7 +1303,9 @@ export default function Dashboard() {
     }
     setSavingLayout(true)
     try {
-      await setDoc(doc(db, 'dashboards', page.id), stripUndefined({ widgets: next }), { merge: true })
+      // `page.widgets` is the list `next` was worked out from; whatever else
+      // reached the page since is merged in rather than written over.
+      await writeList('widgets', page.widgets || [], next)
     } finally {
       setSavingLayout(false)
     }
@@ -1215,6 +1330,45 @@ export default function Dashboard() {
       setSavingEdit(false)
     }, 600)
   }
+
+  // --- the page's controls, edited on the page -------------------------------
+  // They used to be written on EVERY keystroke -- and a page control is a
+  // filter, so each character re-filtered every row of every tab, and the
+  // box itself was fed back from the database, which is how a character
+  // just deleted could reappear. Now the editor types into a DRAFT, drawn
+  // at once, and the page is written after a pause, the way a widget edit
+  // is. The page's filters follow when the pause ends.
+  const [controlsDraft, setControlsDraft] = useState(null)
+  const controlsTimer = useRef(null)
+  const controlsPending = useRef(null)
+  const flushControlsRef = useRef(null)
+
+  function flushControls() {
+    clearTimeout(controlsTimer.current)
+    const pending = controlsPending.current
+    controlsPending.current = null
+    if (pending && page?.id) writeList('controls', pending.base, pending.next)
+  }
+  flushControlsRef.current = flushControls
+
+  function editControls(next) {
+    setControlsDraft(next)
+    controlsPending.current = { base: page?.controls || [], next }
+    clearTimeout(controlsTimer.current)
+    controlsTimer.current = setTimeout(() => flushControlsRef.current?.(), 600)
+  }
+
+  // Leaving the controls editor saves what is waiting and drops the draft,
+  // so the page is shown from the database again. Leaving the PAGE does
+  // the same -- an edit sitting in a timer is an edit lost.
+  const editingControls = editTarget?.kind === 'controls'
+  useEffect(() => {
+    if (editingControls) return undefined
+    flushControlsRef.current?.()
+    setControlsDraft(null)
+    return undefined
+  }, [editingControls])
+  useEffect(() => () => flushControlsRef.current?.(), [])
 
   /** Closing flushes: an edit still sitting in a timer is an edit lost. */
   async function closeWidgetEditor() {
@@ -1395,12 +1549,12 @@ export default function Dashboard() {
   // applies to every user rather than living in one browser session.
   async function saveColumnOrder(widgetId, columns) {
     if (!page) return
-    await setDoc(
-      doc(db, 'dashboards', page.id),
-      // The whole widget list is rewritten, so any `undefined` sitting on an
-      // unrelated widget would fail this save too -- see lib/firestoreSafe.js.
-      stripUndefined({ widgets: atLevel((list) => list.map((w) => (w.id === widgetId ? { ...w, columns } : w))) }),
-      { merge: true }
+    // Merged against the page as it is now, so it cannot undo somebody
+    // else's edit to another widget made in the same moment.
+    await writeList(
+      'widgets',
+      page.widgets || [],
+      atLevel((list) => list.map((w) => (w.id === widgetId ? { ...w, columns } : w)))
     )
   }
 
@@ -2115,6 +2269,9 @@ export default function Dashboard() {
                 // apply here too, wherever this tab has the column.
                 const rule = afterJoinByWidget[widget.id] || widget
                 const ruledTabs = ruledTabsByWidget[widget.id]
+                // A pipeline's or flow's own controls, already applied over
+                // that map -- see `controlledTabsByWidget`.
+                const controlledTabs = controlledTabsByWidget[widget.id]
                 const preControl = applyRowConditions(
                   blended ? blended.rows : rowsByLabel[widget.tab] || [],
                   rule,
@@ -2151,8 +2308,13 @@ export default function Dashboard() {
                 const controlsById = myControls.length
                   ? { ...pageControlsById, ...Object.fromEntries(myControls.map((c) => [c.id, c])) }
                   : pageControlsById
+                // Kept per widget, like everything above: re-filtering every
+                // widget's rows on every render of the page was lag nobody
+                // asked for. See `remember`.
                 const rows = myControls.length
-                  ? applyWidgetControls(preControl, myControls, myValues, dateOrder)
+                  ? remember(ownControlsCache.current, widget, [preControl, myValues, dateOrder], () =>
+                      applyWidgetControls(preControl, myControls, myValues, dateOrder)
+                    )
                   : preControl
                 const unfilteredBase = applyRowConditions(
                   blended ? blended.unfiltered : rawRowsByLabel[widget.tab] || [],
@@ -2162,7 +2324,9 @@ export default function Dashboard() {
                   headers
                 )
                 const unfiltered = myControls.length
-                  ? applyWidgetControls(unfilteredBase, myControls, myValues, dateOrder)
+                  ? remember(ownControlsRawCache.current, widget, [unfilteredBase, myValues, dateOrder], () =>
+                      applyWidgetControls(unfilteredBase, myControls, myValues, dateOrder)
+                    )
                   : unfilteredBase
 
                 // A blended widget's drills go through a translator that
@@ -2443,6 +2607,11 @@ export default function Dashboard() {
                         {widget.type === 'pivot' && (
                           <PivotWidget
                             {...common}
+                            // Before any filter at all, for a value set to
+                            // "ignores all filters" -- see pivotMeasures.js.
+                            bareRows={
+                              blended ? blended.bare || blended.unfiltered : rawRowsByLabel[widget.tab] || []
+                            }
                             onCrossFilter={drill}
                             canExport={canExport}
                             dateOrder={dateOrder}
@@ -2477,8 +2646,8 @@ export default function Dashboard() {
                         {widget.type === 'pipeline' && (
                           <PipelineWidget
                             widget={widget}
-                            rowsByTab={ruledTabs?.rows || rowsByLabel}
-                            rawRowsByTab={ruledTabs?.raw || rawRowsByLabel}
+                            rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabel}
+                            rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}
                             crossFilters={crossFilters}
                             onCrossFilter={drill}
                             dateOrder={dateOrder}
@@ -2509,24 +2678,8 @@ export default function Dashboard() {
                             // where the tree's own tab is known -- there is
                             // nothing for the widget-level blend to do
                             // here.
-                            rowsByTab={
-                              myControls.length
-                                ? applyWidgetControlsByTab(ruledTabs?.rows || rowsByLabel, myControls, myValues, {
-                                    dateOrder,
-                                    primaryTab: widget.tab,
-                                    headersByTab: headersByLabel,
-                                  })
-                                : ruledTabs?.rows || rowsByLabel
-                            }
-                            rawRowsByTab={
-                              myControls.length
-                                ? applyWidgetControlsByTab(ruledTabs?.raw || rawRowsByLabel, myControls, myValues, {
-                                    dateOrder,
-                                    primaryTab: widget.tab,
-                                    headersByTab: headersByLabel,
-                                  })
-                                : ruledTabs?.raw || rawRowsByLabel
-                            }
+                            rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabel}
+                            rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}
                             headersByTab={headersByLabel}
                             crossFilters={crossFilters}
                             onCrossFilter={toggleCrossFilter}
@@ -3328,8 +3481,8 @@ export default function Dashboard() {
               <ControlsPanel
                 tabs={adminCtx.tabOptions}
                 tabHeaders={tabColumns}
-                controls={page.controls || []}
-                setControls={(next) => writePage({ controls: next })}
+                controls={controlsDraft ?? (page.controls || [])}
+                setControls={editControls}
                 views={page.views || []}
                 setViews={(next) => writePage({ views: next })}
                 hideSearch={page.hideSearch}

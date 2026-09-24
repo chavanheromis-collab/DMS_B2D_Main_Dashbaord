@@ -12,34 +12,23 @@ import {
   timeSeriesBy,
 } from '../../lib/seriesData.js'
 import { normalizeKey } from '../../lib/dataUtils'
-import { pivotMeasures } from '../../lib/pivotMeasures.js'
+import { pivotMeasures, rowsForMeasures } from '../../lib/pivotMeasures.js'
 import { activeRowRule, defaultRowColumns, ruleNote } from '../../lib/pivotRows.js'
 import { buildRoster, needsRoster } from '../../lib/valueColors.js'
 import {
   Area,
-  AreaChart,
   Bar,
-  BarChart,
   CartesianGrid,
   Cell,
   ComposedChart,
   LabelList,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import {
-  timeSeries,
-  pivot,
-  pivotTree,
-  splitPivotLabel,
-  aggregate,
-  formatNumber,
-  toNumber,
-} from '../../lib/dataUtils'
+import { pivot, pivotTree, splitPivotLabel, aggregate, formatNumber, toNumber } from '../../lib/dataUtils'
 import { matchesConditions } from '../../lib/filterEngine'
 import {
   backTo,
@@ -51,7 +40,6 @@ import {
   rowsInWindow,
   stepInto,
   trailGrain,
-  zoomBlocked,
   zoomLadderFor,
   zoomWindow,
 } from '../../lib/trendZoom'
@@ -695,6 +683,8 @@ export function PivotWidget({
   widget,
   rows,
   unfilteredRows,
+  // Before any filter, page or widget -- for a value that ignores them all.
+  bareRows = null,
   tabError,
   onCrossFilter,
   canExport = false,
@@ -724,6 +714,12 @@ export function PivotWidget({
   // already spends its width on the column axis, and a second number in
   // every cell of one is not a table anybody can read.
   const measures = useMemo(() => (totalsOnly ? pivotMeasures(widget) : []), [totalsOnly, widget])
+  // Which rows each value counts: its own choice of filters. `null` is the
+  // widget's own rows, which is every value nobody has changed.
+  const measureRows = useMemo(
+    () => rowsForMeasures(measures, { unfiltered: unfilteredRows, bare: bareRows }),
+    [measures, unfilteredRows, bareRows]
+  )
 
   const { rowLabels, colLabels, matrix, rowTotals, colTotals, grandTotal } = useMemo(
     () =>
@@ -740,7 +736,21 @@ export function PivotWidget({
         buckets: widget.buckets,
         dateOrder,
       }),
-    [source, rowCols.join('|'), colCols.join('|'), totalsOnly, widget.column, widget.aggregation, widget.maxRows, widget.maxCols]
+    // Every setting the table is built from. `buckets` (group dates by
+    // month, week...) and the date order were missing, so changing either
+    // left the pivot drawn the old way until something unrelated redrew it.
+    [
+      source,
+      rowCols.join('|'),
+      colCols.join('|'),
+      totalsOnly,
+      widget.column,
+      widget.aggregation,
+      widget.maxRows,
+      widget.maxCols,
+      widget.buckets,
+      dateOrder,
+    ]
   )
 
   // The totals view renders as a grouped hierarchy -- one column per level,
@@ -761,9 +771,27 @@ export function PivotWidget({
             buckets: widget.buckets,
             dateOrder,
             measures,
+            measureRows,
           })
         : null,
-    [totalsOnly, source, rowCols.join('|'), widget.column, widget.aggregation, widget.sort, widget.maxGroups, widget.maxRows, measures]
+    // As above, plus the sort-by column and how it is reduced -- without
+    // them, choosing "sort by Amount, summed" changed nothing on screen.
+    [
+      totalsOnly,
+      source,
+      rowCols.join('|'),
+      widget.column,
+      widget.aggregation,
+      widget.sort,
+      widget.sortColumn,
+      widget.sortReducer,
+      widget.maxGroups,
+      widget.maxRows,
+      widget.buckets,
+      dateOrder,
+      measures,
+      measureRows,
+    ]
   )
 
   const max = useMemo(() => Math.max(1, ...matrix.flat()), [matrix])

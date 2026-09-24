@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Bell, BellRing, Check, CornerUpLeft, Eye, Megaphone, Minus, Send, Trash2, X } from 'lucide-react'
 import {
-  AUDIENCES,
-  MAX_BODY,
   MAX_REPLY,
-  TONES,
   audienceLabel,
   autoHideAfter,
   blockingFor,
   canReceiveMessages,
   canSendMessages,
-  draftProblem,
-  inboxFor,
   needsReplyFrom,
   nextNagIn,
   openFor,
@@ -32,7 +27,6 @@ import {
   permissionState,
   raise,
   setTitlePart,
-  shouldOfferNotifications,
 } from '../lib/notify'
 
 // =====================================================================

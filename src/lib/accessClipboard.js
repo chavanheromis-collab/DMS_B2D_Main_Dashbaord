@@ -35,8 +35,8 @@ export const ACCESS_FIELDS = [
 /** Keyed by REF -- meaningful only where the page reads that tab. */
 const BY_REF = ['editable', 'downloadable', 'rowOps']
 
-/** Keyed by WIDGET ID -- meaningful only on the page those widgets are on. */
-const BY_WIDGET = ['hiddenWidgets', 'widgetOrder']
+// Keyed by WIDGET ID -- `hiddenWidgets` and `widgetOrder` -- are meaningful
+// only on the page those widgets are on; `pasteInto` handles them by name.
 
 let clipboard = null
 

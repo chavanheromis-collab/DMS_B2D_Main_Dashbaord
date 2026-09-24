@@ -81,9 +81,14 @@ test('the folder listing may still be shared, because it is not per user', () =>
   // The contrast that shows the rule above is about ACCESS and not about
   // caching: /api/drive checks only that you are signed in, and every
   // signed-in caller gets the same answer.
+  //
+  // Approved people only now -- a pending sign-up is not the business. An
+  // edge-cached answer is served without the check re-running, which is
+  // acceptable only because asking needs the folder id, and folder ids live
+  // in page definitions the rules now show to approved people alone.
   const drive = read('api/drive.js')
   assert.match(drive, /s-maxage/, 'the Drive listing lost its edge cache for no reason')
-  assert.match(drive, /await requireUser\(req\)/, 'and it is still behind sign-in')
+  assert.match(drive, /await requireApproved\(req\)/, 'and it is behind approval, not only sign-in')
 })
 
 // --- what a recipient may do to a message -------------------------------
@@ -143,4 +148,30 @@ test('a page can only ever read refs its own sources declare', () => {
   assert.ok(sheetsApi.includes('function allowedRefs(page, sources)'), 'the allow-list is gone')
   assert.ok(sheetsApi.includes('requested.filter((r) => allowed.has(r))'), 'requested refs are no longer filtered')
   assert.ok(sheetsApi.includes('if (!allowedRefs(page, sources).has(targetRef))'), 'a write is no longer scoped')
+})
+
+test('nothing the business keeps is readable on sign-in alone', () => {
+  // Anybody with a Google account can sign in and land as `pending`. The
+  // rules must not treat that as being let in. What is left on plain
+  // sign-in is only ever the person's OWN: their grants, their settings,
+  // their calls, the messages they sent.
+  const rules = read('firestore.rules')
+  assert.ok(rules.includes('function isApproved()'))
+  assert.equal(/allow read: if isSignedIn\(\);/.test(rules), false)
+  assert.equal(/allow get, list: if isSignedIn\(\);/.test(rules), false)
+  for (const rule of [
+    'allow read: if isSelf(userId) || isApproved();',
+    // Row notes go further than approval: only the tabs this person can
+    // read, as the server recorded when it checked their grant.
+    'allow get, list: if reaches(resource.data.scope);',
+    'allow create: if reaches(request.resource.data.scope) &&',
+    'allow update: if reaches(resource.data.scope) &&',
+    'allow create, update: if false;',
+    'allow create: if isApproved() &&',
+  ]) {
+    assert.ok(rules.includes(rule), rule)
+  }
+  // The server asks the same question the rules do.
+  const admin = read('api/_lib/firebaseAdmin.js')
+  assert.ok(admin.includes("if (!isAdmin && profile?.status !== 'active')"))
 })

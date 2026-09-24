@@ -252,8 +252,15 @@ test('a blend narrows its second tab before the join, filtered and unfiltered al
 test('KPI, pipeline and flow are handed the map their rule has narrowed', () => {
   const dash = read('pages/Dashboard.jsx')
   assert.ok(dash.includes('applyRowConditionsByTab(rowsByLabel, w, headersByLabel, dateOrder)'))
-  assert.equal((dash.match(/rowsByTab=\{ruledTabs\?\.rows \|\| rowsByLabel\}/g) || []).length, 2, 'KPI and pipeline')
-  assert.ok(dash.includes('applyWidgetControlsByTab(ruledTabs?.rows || rowsByLabel'), 'and flow, under its controls')
+  // KPI takes the ruled map; pipeline and flow take it with their own
+  // controls applied on top -- see `controlledTabsByWidget`.
+  assert.ok(dash.includes('rowsByTab={ruledTabs?.rows || rowsByLabel}'), 'KPI')
+  assert.equal(
+    (dash.match(/rowsByTab=\{controlledTabs\?\.rows \|\| ruledTabs\?\.rows \|\| rowsByLabel\}/g) || []).length,
+    2,
+    'pipeline and flow'
+  )
+  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts)'))
 })
 
 test('the editor offers the choice per condition, and only where it matters', () => {

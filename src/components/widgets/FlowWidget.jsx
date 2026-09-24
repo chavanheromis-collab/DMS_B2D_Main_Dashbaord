@@ -110,7 +110,9 @@ export default function FlowWidget({
   // -- one set of controls with one state, shown where it can be reached.
   ownControls = null,
 }) {
-  const flow = { ...DEFAULT_FLOW, ...(widget.flow || {}) }
+  // Kept until the settings change. Rebuilt every render, it made the
+  // diagram, the tree and the node panel all redraw on every render.
+  const flow = useMemo(() => ({ ...DEFAULT_FLOW, ...(widget.flow || {}) }), [widget.flow])
   const source = widget.ignoreFilters ? rawRowsByTab : rowsByTab
 
   // Everything the reader has decided, in ONE value.

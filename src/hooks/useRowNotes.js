@@ -34,6 +34,13 @@ export function useRowNotes(scope, enabled) {
   const { user } = useAuth()
   const [notes, setNotes] = useState({})
   const [error, setError] = useState('')
+  // Bumped to listen again after a refusal -- see below.
+  const [attempt, setAttempt] = useState(0)
+
+  // A new tab, or a new person, starts its retries from the beginning.
+  useEffect(() => {
+    setAttempt(0)
+  }, [scope, user?.uid])
 
   useEffect(() => {
     if (!enabled || !scope || !user?.uid) {
@@ -41,19 +48,41 @@ export function useRowNotes(scope, enabled) {
       return undefined
     }
     setError('')
-    return onSnapshot(
+    let retry = null
+    const stop = onSnapshot(
       query(collection(db, 'rowNotes'), where('scope', '==', scope)),
       (snap) => {
         const out = {}
         for (const d of snap.docs) out[d.id] = { id: d.id, ...d.data() }
         setNotes(out)
       },
-      (e) => setError(e?.message || 'Remarks could not be loaded')
+      (e) => {
+        // Which notes somebody may read is written by the server when it
+        // sends them a page (see lib/noteReach.js). A table drawn from
+        // cached rows can open this listener a moment BEFORE that answer
+        // lands -- and a refused listener is closed for good. So a refusal
+        // is asked again, a few times, further apart each time, before it
+        // is believed.
+        if (e?.code === 'permission-denied' && attempt < RETRIES) {
+          retry = window.setTimeout(() => setAttempt((n) => n + 1), RETRY_MS * 2 ** attempt)
+          return
+        }
+        setError(e?.message || 'Remarks could not be loaded')
+      }
     )
-  }, [scope, enabled, user?.uid])
+    return () => {
+      stop()
+      if (retry) window.clearTimeout(retry)
+    }
+  }, [scope, enabled, user?.uid, attempt])
 
   return { notes, error }
 }
+
+// 1.5s, 3s, 6s, 12s: long enough for a page load to finish, short enough
+// that somebody who opens a table sees its remarks without reloading.
+const RETRIES = 4
+const RETRY_MS = 1500
 
 /**
  * Writing one.

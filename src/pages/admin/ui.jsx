@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext } from 'react'
 import { TYPING_PAUSE, useTypingBuffer } from '../../hooks/useTypingBuffer'
 import { activeSection, sectionMark, visibleSections } from '../../lib/sectionTabs.js'
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react'

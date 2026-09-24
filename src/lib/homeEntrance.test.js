@@ -323,9 +323,11 @@ test('the hold is the same field an entrance already had', () => {
 
 test('a dashboard’s name and app icon are set in the same row', () => {
   const panel = src('src/pages/admin/SpacesPanel.jsx')
-  assert.ok(panel.includes('save({ ...space, name: e.target.value })'))
-  assert.ok(panel.includes('save({ ...space, icon: e.target.value.slice(0, 2) })'))
-  assert.ok(panel.includes('save({ ...space, iconUrl: e.target.value.trim() })'))
+  // Through a box that holds what is typed and saves after a pause, so a
+  // late echo from the database cannot put deleted text back.
+  assert.ok(panel.includes('onCommit={(v) => save({ ...space, name: v })}'))
+  assert.ok(panel.includes('onCommit={(v) => save({ ...space, icon: v })}'))
+  assert.ok(panel.includes('onCommit={(v) => save({ ...space, iconUrl: v })}'))
   // With the icon drawn beside the boxes that set it, through the one
   // component that knows how to load a Drive link.
   assert.ok(panel.includes('<SpaceIcon space={space}'))
@@ -382,9 +384,10 @@ test('a tile edits its own name and both kinds of icon', () => {
   const home = src('src/pages/SpacesHome.jsx')
   const at = home.indexOf('function TileEditor(')
   const body = home.slice(at)
-  assert.ok(body.includes('set({ name: e.target.value })'))
-  assert.ok(body.includes('set({ icon: e.target.value.slice(0, 2) })'))
-  assert.ok(body.includes('set({ iconUrl: e.target.value.trim() })'))
+  assert.ok(body.includes('onCommit={(v) => set({ name: v })}'))
+  assert.ok(body.includes('onCommit={(v) => set({ icon: v })}'))
+  assert.ok(body.includes('onCommit={(v) => set({ iconUrl: v })}'))
+  assert.ok(body.includes('format={(v) => v.slice(0, 2)}'))
   // With the icon it will actually draw beside the boxes that set it.
   assert.ok(body.includes('<SpaceIcon'))
 })

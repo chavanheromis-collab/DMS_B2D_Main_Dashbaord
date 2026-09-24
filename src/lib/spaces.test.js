@@ -480,10 +480,10 @@ test('a dashboard nobody can open is not the one they land in', () => {
   assert.ok(dash.includes('if (allowedSpaces.length === 0) return'))
 })
 
-test('the rules let a signed-in user read the names, and only an admin write them', () => {
+test('the rules let an approved user read the names, and only an admin write them', () => {
   const rules = read('firestore.rules')
   const block = rules.slice(rules.indexOf('match /spaces/{spaceId}'))
-  assert.ok(block.slice(0, 160).includes('allow read: if isSignedIn()'))
+  assert.ok(block.slice(0, 160).includes('allow read: if isApproved()'))
   assert.ok(block.slice(0, 160).includes('allow write: if isAdmin()'))
 })
 

@@ -1,4 +1,4 @@
-import { requireUser } from './_lib/firebaseAdmin.js'
+import { requireApproved } from './_lib/firebaseAdmin.js'
 import { deleteChatImage, uploadChatImage } from './_lib/chatDrive.js'
 
 // ---------------------------------------------------------------------
@@ -31,9 +31,17 @@ const IMAGE = /^image\/(png|jpe?g|gif|webp|avif|heic|heif|bmp)$/i
 
 export default async function handler(req, res) {
   try {
-    await requireUser(req)
+    // Approved people only -- a pending sign-up must not be able to put
+    // files in the business's Drive -- and a picture is only ever removed
+    // by the person who sent it, or an admin.
+    const { decoded, profile, isAdmin } = await requireApproved(req)
 
     if (req.method === 'POST') {
+      // Held to the same switch as the message it is for: somebody an admin
+      // has stopped from sending cannot upload the pictures either.
+      if (profile?.canSendMessages === false) {
+        return res.status(403).json({ error: 'You are not allowed to send messages' })
+      }
       const { name, mimeType, data } = req.body || {}
 
       if (!IMAGE.test(String(mimeType || ''))) {
@@ -44,7 +52,12 @@ export default async function handler(req, res) {
       if (bytes.length === 0) return res.status(400).json({ error: 'That picture was empty' })
       if (bytes.length > MAX_BYTES) return res.status(413).json({ error: 'That picture is too big to send' })
 
-      const file = await uploadChatImage({ bytes, mimeType, name: String(name || 'chat image').slice(0, 120) })
+      const file = await uploadChatImage({
+        bytes,
+        mimeType,
+        name: String(name || 'chat image').slice(0, 120),
+        uploader: decoded.uid,
+      })
       // Nothing is cached: every picture is new, and the answer is a link
       // to a file that did not exist a moment ago.
       res.setHeader('Cache-Control', 'no-store')
@@ -54,7 +67,7 @@ export default async function handler(req, res) {
     if (req.method === 'DELETE') {
       const id = String(req.query.id || req.body?.id || '').trim()
       if (!id) return res.status(400).json({ error: 'No picture id' })
-      await deleteChatImage(id)
+      await deleteChatImage(id, { uid: decoded.uid, isAdmin })
       return res.status(200).json({ removed: true })
     }
 

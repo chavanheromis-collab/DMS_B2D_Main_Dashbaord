@@ -138,7 +138,12 @@ export default function WidgetCanvas({
 
   // Two numbers, one per direction -- see lib/freeLayout.js. A stacked
   // phone is already drawn at the width it has, so it needs no scaling.
-  const scale = phone ? { x: 1, y: 1 } : scaleFor(width)
+  //
+  // Kept while the width holds. A new object every render made every box on
+  // the canvas be worked out again on every render -- a hover, a keystroke
+  // -- handed each widget a new position, and re-ran the measuring below,
+  // which reports to the page and so made the whole page render once more.
+  const scale = useMemo(() => (phone ? { x: 1, y: 1 } : scaleFor(width)), [phone, width])
   // Past MAX_CANVAS the extra room becomes margin rather than more stretch.
   const drawn = phone ? width : drawnWidth(width)
 

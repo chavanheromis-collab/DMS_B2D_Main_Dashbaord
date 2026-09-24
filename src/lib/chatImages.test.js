@@ -226,7 +226,11 @@ test('the picture is shrunk in the browser before it is ever uploaded', () => {
 test('removing one takes the uploaded file with it, even mid-upload', () => {
   const hook = read('hooks/useChatImages.js')
   assert.ok(hook.includes('dropped.current.add(id)'))
-  assert.ok(hook.includes('if (dropped.current.has(mine)) { remove(image.path) continue }'))
+  // Keyed on the file's own id -- the same id `remove` records. It used to
+  // look up a key made on the spot from the time and file name, which
+  // nothing ever added, so the check could never match.
+  assert.ok(hook.includes('if (dropped.current.has(image.path)) {'))
+  assert.equal(hook.includes('dropped.current.has(mine)'), false)
   assert.ok(hook.includes("fetch(`/api/chatImage?id=${encodeURIComponent(id)}`, { method: 'DELETE'"))
 })
 
@@ -257,7 +261,9 @@ test('they go to one Drive folder, found before it is made, named exactly', () =
 
 test('the route is behind sign-in, takes pictures only, and is bounded', () => {
   const route = fs.readFileSync(path.join(ROOT, 'api/chatImage.js'), 'utf8')
-  assert.ok(route.includes('await requireUser(req)'))
+  // Approved people only, and held to the same switch as sending a message.
+  assert.ok(route.includes('await requireApproved(req)'))
+  assert.ok(route.includes("if (profile?.canSendMessages === false)"))
   assert.ok(route.includes('if (!IMAGE.test(String(mimeType'))
   assert.ok(route.includes('bytes.length > MAX_BYTES'))
   // Deleting is the dangerous one: a file id arriving from a browser must
@@ -265,6 +271,12 @@ test('the route is behind sign-in, takes pictures only, and is bounded', () => {
   // which is every spreadsheet this dashboard runs on.
   const drive = fs.readFileSync(path.join(ROOT, 'api/_lib/chatDrive.js'), 'utf8')
   assert.ok(drive.includes('if (!file?.parents?.includes(parent))'))
+  // And only the person who sent it -- every chat picture shares one folder,
+  // so "is it a chat picture" alone let anybody break other people's images.
+  assert.ok(drive.includes('appProperties: uploader ? { uploader } : {}'))
+  assert.ok(drive.includes('if (!isAdmin && (!uploader || uploader !== uid))'))
+  // An id from a browser is encoded before it is put in a URL path.
+  assert.ok(drive.includes('const path = encodeURIComponent(id)'))
   // Trashed rather than destroyed. Not a nicety: in a Shared Drive only a
   // Manager may delete outright, and this app asks for no more than Content
   // manager -- files.delete answers that with a 404 on our own file.

@@ -1,7 +1,18 @@
 import { useMemo, useRef, useState } from 'react'
 import { ellipsePoint, pie3dGeometry, shade } from '../../lib/pie3d.js'
 import { Cell, Pie, PieChart, ResponsiveContainer, Sector } from 'recharts'
-import { DEFAULT_PIE_OPTIONS, PIE_PERCENT_BASES, REST_LABEL, labelledSlices, legendScrollStart, legendWindowSize, listColumns, listLayout, pieSlices, pieWindow, rollupNote, sliceLabel } from '../../lib/pieData.js'
+import {
+  DEFAULT_PIE_OPTIONS,
+  labelledSlices,
+  legendScrollStart,
+  legendWindowSize,
+  listColumns,
+  listLayout,
+  pieSlices,
+  pieWindow,
+  rollupNote,
+  sliceLabel,
+} from '../../lib/pieData.js'
 
 /**
  * A part-of-whole chart that survives real data.

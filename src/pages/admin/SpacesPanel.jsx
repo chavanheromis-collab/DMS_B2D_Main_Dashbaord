@@ -9,6 +9,7 @@ import { confirmAndPurge } from '../../lib/purgeClient'
 import { DEFAULT_SPACE, DEFAULT_SPACE_NAME, emptySpace, shareLink, spaceContents } from '../../lib/spaces'
 import { sharesAllFilters, withSpace, withoutSpace } from '../../lib/membership'
 import SpaceIcon from '../../components/SpaceIcon.jsx'
+import DraftInput from '../../components/DraftInput.jsx'
 import { HOME_DOC } from '../../lib/homeEntrance'
 import EntrancePanel from './EntrancePanel.jsx'
 
@@ -117,22 +118,24 @@ export default function SpacesPanel({ pages, sources }) {
                   a URL box with no picture beside it is a field nobody can
                   tell they have got wrong. */}
               <SpaceIcon space={space} className="h-9 w-9 rounded-lg border border-slate-200" size={18} request={96} />
-              <input
+              <DraftInput
                 value={space.icon || ''}
-                onChange={(e) => save({ ...space, icon: e.target.value.slice(0, 2) })}
+                format={(v) => v.slice(0, 2)}
+                onCommit={(v) => save({ ...space, icon: v })}
                 placeholder="🏠"
                 className="w-10 shrink-0 rounded border border-slate-200 px-1 py-1 text-center text-sm"
                 title="An emoji, so it can be picked out of the list at a glance. An icon image below wins over it."
               />
-              <input
+              <DraftInput
                 value={space.name || ''}
-                onChange={(e) => save({ ...space, name: e.target.value })}
+                onCommit={(v) => save({ ...space, name: v })}
                 placeholder="Dashboard name"
                 className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-sm"
               />
-              <input
+              <DraftInput
                 value={space.iconUrl || ''}
-                onChange={(e) => save({ ...space, iconUrl: e.target.value.trim() })}
+                format={(v) => v.trim()}
+                onCommit={(v) => save({ ...space, iconUrl: v })}
                 placeholder="App icon image link — optional"
                 className="min-w-0 flex-1 rounded border border-slate-200 px-2 py-1 text-xs"
                 title="A square image, drawn as this dashboard's app icon on the way in. Blank uses the emoji."

@@ -377,7 +377,8 @@ const chat = read('src/components/Conversations.jsx')
 const messageRule = rules.slice(rules.indexOf('match /messages/'), rules.indexOf('match /dataSources/'))
 
 test('you can only read what was sent to you', () => {
-  assert.ok(messageRule.includes('allow get, list: if isAdmin() || forMe()'))
+  // ...once let in: a broadcast is for colleagues, not for a pending sign-up.
+  assert.ok(messageRule.includes('allow get, list: if isAdmin() || (isApproved() && forMe())'))
   assert.ok(messageRule.includes("resource.data.audience == 'all'"))
   assert.ok(messageRule.includes('request.auth.uid in resource.data.to'))
 })
@@ -666,7 +667,7 @@ test('nobody is offered as a recipient who cannot receive', () => {
 
 test('sending is fenced in the rules, not only in the form', () => {
   // A hidden button is a hidden button. The rule is the boundary.
-  assert.ok(messageRule.includes('allow create: if isSignedIn() && maySend() &&'))
+  assert.ok(messageRule.includes('allow create: if isApproved() && maySend() &&'))
   assert.ok(messageRule.includes(".data.get('canSendMessages', true) == true"))
 })
 

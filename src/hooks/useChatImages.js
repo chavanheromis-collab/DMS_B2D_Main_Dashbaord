@@ -56,13 +56,14 @@ export function useChatImages() {
       for (const file of wanted) {
         if (imageProblem(file)) continue
         setBusy((n) => n + 1)
-        const mine = `${Date.now()}-${file.name}`
         try {
           const { blob, width, height } = await shrinkImage(file)
           const { id, link } = await send(blob, file.name, setPercent)
           const image = cleanImage({ url: link, width, height, path: id })
           if (!image) continue
-          if (dropped.current.has(mine)) {
+          // Taken away while it was still on its way (see `remove`): the
+          // finished upload must not put it back, and the file goes too.
+          if (dropped.current.has(image.path)) {
             remove(image.path)
             continue
           }

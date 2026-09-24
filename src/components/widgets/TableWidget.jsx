@@ -59,7 +59,7 @@ import { isStrayValue, optionsForCell } from '../../lib/columnChoices'
 import { clearReport, clearedNote, skippedNote } from '../../lib/clearRules'
 import { liveRow } from '../../lib/openRow'
 import { canFill, fillRange, fillTargets, filledNote, inFillRange } from '../../lib/fillDown'
-import { emptiedRequired, keptNote, requiredColumnsOf, withoutEmptied } from '../../lib/requiredColumns'
+import { emptiedRequired, keptNote, withoutEmptied } from '../../lib/requiredColumns'
 import {
   fromDateInputValue,
   htmlInputType,
@@ -187,6 +187,10 @@ function CellEditor({ initial, onCommit, onCancel, type = 'text', dateOrder = 'D
     />
   )
 }
+
+// One empty list, so a table without download buttons does not hand the
+// memo below a new array -- and redo it -- on every render.
+const NO_COLUMNS = []
 
 export default function TableWidget({
   widget,
@@ -772,7 +776,7 @@ export default function TableWidget({
   // would quote back, and it is the one thing on the note guaranteed to
   // still mean something after the table is re-sorted.
   const noteTitleColumn = noteKeyColumn || titleColumn
-  const allDownloadColumns = widget.downloadButtons ? widget.downloadColumns || [] : []
+  const allDownloadColumns = widget.downloadButtons ? widget.downloadColumns || NO_COLUMNS : NO_COLUMNS
   const enabledDownloadColumns = useMemo(
     () => allDownloadColumns.filter((col) => downloadableColumns.includes(col)),
     [allDownloadColumns, downloadableColumns]

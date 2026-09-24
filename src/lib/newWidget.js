@@ -1,16 +1,4 @@
-import {
-  AGGREGATIONS,
-  DATALESS_WIDGETS,
-  WIDGET_TYPES,
-  KPI_PALETTE,
-  NUMBER_FORMATS,
-  PALETTE,
-  SLIDER_FILTER_KINDS,
-  STAGE_PALETTE,
-  TABLE_CONTROL_KINDS,
-  aggNeedsColumn,
-  uid,
-} from './config.js'
+import { DATALESS_WIDGETS, WIDGET_TYPES, KPI_PALETTE, PALETTE, STAGE_PALETTE, uid } from './config.js'
 
 // One list of what a widget can be, not two. The types, their icons and
 // their one-line descriptions have always lived in config; re-exporting is

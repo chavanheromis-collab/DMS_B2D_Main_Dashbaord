@@ -1351,12 +1351,29 @@ export function pivotTree(rows, {
   // single number this function always produced, so an omitted list is not
   // a special case: it is built from the single-measure arguments above.
   measures,
+  // Per measure, the rows it counts -- lined up with `measures`. A measure
+  // with none (or with `rows` itself) counts `rows`, which is every measure
+  // until somebody says one of them is not filtered. See PivotWidget.
+  measureRows,
 }) {
   const columns = (rowColumns || []).filter(Boolean)
   const measured =
     measures && measures.length > 0
       ? measures.map((m) => ({ column: m.column, aggregation: m.aggregation || 'count' }))
       : [{ column: valueColumn, aggregation }]
+
+  // The row lists in play: `rows` first, then each different list a
+  // measure asked for, once. With one list this is exactly the pivot it
+  // always was -- the groups, the order, the totals.
+  const sets = [rows || []]
+  const setOf = measured.map((_, i) => {
+    const own = measureRows?.[i]
+    if (!own || own === rows) return 0
+    const at = sets.indexOf(own)
+    if (at !== -1) return at
+    sets.push(own)
+    return sets.length - 1
+  })
 
   if (columns.length === 0) {
     return { columns: [], rows: [], grandTotal: 0, grandTotals: measured.map(() => 0), measureCount: measured.length }
@@ -1385,17 +1402,24 @@ export function pivotTree(rows, {
    * its own total, with its children ordered by theirs, is what makes the
    * biggest thing appear first at every depth.
    */
-  function build(list, depth) {
+  //
+  // Grouped across EVERY row list in play, so a group appears if any of its
+  // measures has rows for it: a department with nobody present on the
+  // chosen day still has its unfiltered headcount, and shows it beside a 0
+  // rather than disappearing.
+  function build(lists, depth) {
+    const column = columns[depth]
     const groups = new Map()
-    for (const row of list) {
-      const column = columns[depth]
-      const key = groupKey(row, column, buckets?.[column], dateOrder) ?? '(blank)'
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key).push(row)
-    }
+    lists.forEach((list, s) => {
+      for (const row of list) {
+        const key = groupKey(row, column, buckets?.[column], dateOrder) ?? '(blank)'
+        if (!groups.has(key)) groups.set(key, lists.map(() => []))
+        groups.get(key)[s].push(row)
+      }
+    })
 
-    const nodes = Array.from(groups.entries()).map(([label, groupRows]) => {
-      const values = measured.map((m) => aggregate(groupRows, m.column, m.aggregation))
+    const nodes = Array.from(groups.entries()).map(([label, bySet]) => {
+      const values = measured.map((m, i) => aggregate(bySet[setOf[i]], m.column, m.aggregation))
       return {
         label,
         // The first measure is THE value: it is what the rows are sorted by,
@@ -1403,15 +1427,16 @@ export function pivotTree(rows, {
         // caller written before there were several of them reads.
         value: values[0],
         values,
-        source: groupRows,
-        children: depth + 1 < columns.length ? build(groupRows, depth + 1) : null,
+        source: bySet[0],
+        sources: bySet,
+        children: depth + 1 < columns.length ? build(bySet, depth + 1) : null,
       }
     })
 
     return sortNodes(nodes)
   }
 
-  let tree = build(rows || [], 0)
+  let tree = build(sets, 0)
   if (maxGroups > 0 && tree.length > maxGroups) tree = tree.slice(0, maxGroups)
 
   // Flatten depth-first into leaf rows, each carrying the aggregate of every
@@ -1432,6 +1457,7 @@ export function pivotTree(rows, {
           subtotals: nextSubs,
           subtotalValues: nextSubValues,
           source: node.source,
+          sources: node.sources,
         })
       if (flat.length >= maxRows) return
     }
@@ -1445,9 +1471,14 @@ export function pivotTree(rows, {
   // number that is not the average of anything. Only the rows behind the
   // capped groups count -- a total that included the groups the cap hid
   // would not match the list it sits under.
-  const shown = []
-  for (const row of capped) if (row.source) shown.push(...row.source)
-  const grandTotals = measured.map((m) => aggregate(shown, m.column, m.aggregation))
+  // Each measure over its OWN rows behind the shown groups.
+  const shownBySet = sets.map(() => [])
+  for (const row of capped) {
+    ;(row.sources || [row.source]).forEach((list, s) => {
+      if (list) shownBySet[s].push(...list)
+    })
+  }
+  const grandTotals = measured.map((m, i) => aggregate(shownBySet[setOf[i]], m.column, m.aggregation))
 
   // --- Row spans ---------------------------------------------------------
   // A cell spans every following row that shares its whole prefix. Computed
@@ -1476,7 +1507,7 @@ export function pivotTree(rows, {
     columns,
     // `source` is dropped: it is a list of every row behind the group, and
     // handing that to a renderer is an invitation to walk it on every frame.
-    rows: capped.map(({ source, ...row }, i) => ({ ...row, spans: spans[i] })),
+    rows: capped.map(({ source, sources, ...row }, i) => ({ ...row, spans: spans[i] })),
     // The single-measure total, added up the way it always was, so nothing
     // that reads it sees a different number than it did before.
     grandTotal: capped.reduce((sum, row) => sum + row.value, 0),
@@ -1494,7 +1525,7 @@ export function pivotTree(rows, {
 
 /** The tree with each node's row list removed, depth first. */
 function pruneSource(nodes) {
-  return (nodes || []).map(({ source, children, ...node }) => ({
+  return (nodes || []).map(({ source, sources, children, ...node }) => ({
     ...node,
     children: children ? pruneSource(children) : null,
   }))

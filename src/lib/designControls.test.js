@@ -209,7 +209,9 @@ test('a page control is sized and placed on the page, like a widget', () => {
 
 test('control editing is admin-only and writes to the page', () => {
   assert.ok(dashboard.includes('editable={isAdmin && arranging}'))
-  assert.ok(dashboard.includes("stripUndefined({ controls })"))
+  // Merged against the latest copy, as an ordinary ordered write -- see
+  // writeListMerged in lib/pageSave.js.
+  assert.ok(dashboard.includes("await writeList('controls', page.controls || [], controls)"))
 })
 
 // --- the actions an admin always wants next ------------------------------

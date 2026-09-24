@@ -12,6 +12,23 @@ service cloud.firestore {
     function isSelf(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
+    // Signed in AND let in. Signing in proves only that somebody has a
+    // Google account -- anybody can, and lands as `pending` until an admin
+    // approves them. Everything the business keeps here (row remarks that
+    // quote customers, who works here, how every page is built) is for
+    // people who have been let in, so reads are gated on this rather than
+    // on sign-in alone. A removed account is shut out the same way.
+    //
+    // The same test the server applies before returning a single sheet row
+    // (getAccess in api/_lib/firebaseAdmin.js), so the database and the API
+    // cannot disagree about who is in. Both `get`s are of one document,
+    // which the rules engine reads once per request.
+    function isApproved() {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
 
     // User profiles. A user may create their own doc on first sign-in but
     // can never grant themselves status/role -- only an admin can.
@@ -22,7 +39,10 @@ service cloud.firestore {
     // the document already says, so nothing a user types about themselves
     // can change what they are allowed to see.
     match /users/{userId} {
-      allow read: if isSignedIn();
+      // Your own profile always -- the pending screen is built from it.
+      // Everybody else's only once you have been let in: the directory is
+      // every colleague's name and email.
+      allow read: if isSelf(userId) || isApproved();
       allow create: if isSelf(userId) &&
         request.resource.data.status == 'pending' &&
         request.resource.data.role == 'user' &&
@@ -73,7 +93,7 @@ service cloud.firestore {
     //   itself -- `serverTimestamp()` in the SDK, REQUEST_TIME over REST --
     //   so nobody can stamp a date next year and look online until then.
     match /presence/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isApproved();
       allow create, update: if isSelf(userId) &&
         request.resource.data.keys().hasOnly(['presenceState', 'lastSeenAt']) &&
         request.resource.data.presenceState in ['open', 'closed'] &&
@@ -104,7 +124,7 @@ service cloud.firestore {
         return isSignedIn() && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
       }
       allow read, delete: if mine();
-      allow create: if isSignedIn() &&
+      allow create: if isApproved() &&
         request.resource.data.from == request.auth.uid &&
         request.resource.data.to is string &&
         request.resource.data.to != request.auth.uid &&
@@ -198,7 +218,7 @@ service cloud.firestore {
         ) && resource.data[field].hasOnly(request.resource.data[field]);
       }
 
-      allow get, list: if isAdmin() || forMe();
+      allow get, list: if isAdmin() || (isApproved() && forMe());
 
       // One extra read per message SENT -- not per message read -- to ask
       // whether this person is allowed to send at all. Absent means yes, so
@@ -218,7 +238,7 @@ service cloud.firestore {
         return request.resource.data.get('images', []);
       }
 
-      allow create: if isSignedIn() && maySend() &&
+      allow create: if isApproved() && maySend() &&
         request.resource.data.from == request.auth.uid &&
         request.resource.data.body is string &&
         (request.resource.data.body.size() > 0 || pictures().size() > 0) &&
@@ -280,6 +300,18 @@ service cloud.firestore {
     // account in api/sheets.js, which re-checks the caller's page access
     // before returning a single row. `tabHeaders` is written by that same
     // route through the Admin SDK, which bypasses these rules entirely.
+    // Which row notes each person may read -- noteReach/{uid}. Written ONLY
+    // by the server (api/sheets.js, through the Admin SDK, which these rules
+    // do not govern) at the moment it checks a page grant. Nobody may write
+    // their own: it would be granting yourself every remark there is. An
+    // admin may delete one, which is how taking a page away from somebody
+    // takes its remarks away at once rather than at their next page load.
+    match /noteReach/{userId} {
+      allow get: if isAdmin() || isSelf(userId);
+      allow delete: if isAdmin();
+      allow create, update: if false;
+    }
+
     // Remarks on a row.
     //
     // A shared sticky note: several people write on the same document, each
@@ -320,17 +352,31 @@ service cloud.firestore {
       function gone() {
         return remarksIn(resource.data).removeAll(remarksIn(request.resource.data));
       }
+      // Can this person read the tab this note is on? Answered by the
+      // server, which checked their grant when it last sent them a page
+      // showing that tab, and wrote the tabs down in noteReach/{uid} -- see
+      // src/lib/noteReach.js. A remark quotes the row it is on (a customer,
+      // a phone number, a chassis number), so being approved is not enough:
+      // it is readable by exactly the people who can read that row.
+      function reaches(scope) {
+        return isAdmin() || (
+          isApproved() &&
+          exists(/databases/$(database)/documents/noteReach/$(request.auth.uid)) &&
+          scope in get(/databases/$(database)/documents/noteReach/$(request.auth.uid)).data.get('scopes', [])
+        );
+      }
 
-      allow get, list: if isSignedIn();
+      allow get, list: if reaches(resource.data.scope);
 
-      // The first remark creates the note, so a create IS one remark.
-      allow create: if isSignedIn() &&
+      // The first remark creates the note, so a create IS one remark --
+      // and only on a tab the writer can read.
+      allow create: if reaches(request.resource.data.scope) &&
         request.resource.data.scope is string &&
         request.resource.data.key is string &&
         remarksIn(request.resource.data).size() == 1 &&
         remarksIn(request.resource.data)[0].by == request.auth.uid;
 
-      allow update: if isSignedIn() &&
+      allow update: if reaches(resource.data.scope) &&
         request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['scope', 'key', 'remarks']) &&
         request.resource.data.get('scope', '') == resource.data.get('scope', '') &&
@@ -369,12 +415,12 @@ service cloud.firestore {
     // before. There is deliberately no separate grant for a dashboard: two
     // permission models for one question is how they come to disagree.
     match /spaces/{spaceId} {
-      allow read: if isSignedIn();
+      allow read: if isApproved();
       allow write: if isAdmin();
     }
 
     match /dataSources/{sourceId} {
-      allow read: if isSignedIn();
+      allow read: if isApproved();
       allow write: if isAdmin();
     }
 
@@ -383,7 +429,7 @@ service cloud.firestore {
     // whether they may see a page's DATA is decided by `access` above and
     // enforced server-side.
     match /dashboards/{pageId} {
-      allow read: if isSignedIn();
+      allow read: if isApproved();
       allow write: if isAdmin();
     }
 
@@ -391,11 +437,11 @@ service cloud.firestore {
     // --- works. Safe to delete once you've run the importer in the admin
     // --- panel and confirmed your pages look right.
     match /sheetConfigs/{page} {
-      allow read: if isSignedIn();
+      allow read: if isApproved();
       allow write: if isAdmin();
     }
     match /layouts/{page} {
-      allow read: if isSignedIn();
+      allow read: if isApproved();
       allow write: if isAdmin();
     }
   }

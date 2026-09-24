@@ -1,4 +1,5 @@
 import { requireUser, getAccess, adminDb } from './_lib/firebaseAdmin.js'
+import { NOTE_REACH, withPageReach, withoutPageReach } from '../src/lib/noteReach.js'
 import {
   appendRows,
   clearRows,
@@ -153,6 +154,38 @@ function syncHeaders(data) {
   }
 }
 
+// --- Which row notes a person may read ------------------------------------
+// Written here because this is where the question is already answered: a
+// page's readable tabs, for this person, checked against their grant. The
+// rules read it back to decide which notes they may see -- see
+// src/lib/noteReach.js and firestore.rules.
+//
+// One read per page load, and a write only when the answer changed. Never
+// allowed to fail a page load: a person who cannot see remarks for a moment
+// is a smaller problem than one who cannot see their data.
+
+async function rememberReach(uid, pageId, refs) {
+  try {
+    const ref = adminDb.doc(`${NOTE_REACH}/${uid}`)
+    const snap = await ref.get()
+    const next = withPageReach(snap.exists ? snap.data() : null, pageId, Array.from(refs || []))
+    if (next) await ref.set({ ...next, updatedAt: new Date().toISOString() })
+  } catch (e) {
+    console.error('note reach not recorded:', e?.message || e)
+  }
+}
+
+async function forgetReach(uid, pageId) {
+  try {
+    const ref = adminDb.doc(`${NOTE_REACH}/${uid}`)
+    const snap = await ref.get()
+    const next = snap.exists ? withoutPageReach(snap.data(), pageId) : null
+    if (next) await ref.set({ ...next, updatedAt: new Date().toISOString() })
+  } catch (e) {
+    console.error('note reach not cleared:', e?.message || e)
+  }
+}
+
 // --- Handler ------------------------------------------------------------
 
 export default async function handler(req, res) {
@@ -263,7 +296,12 @@ async function handleGet(req, res, uid) {
   if (!pageId) return res.status(400).json({ error: 'Missing "page" query param' })
 
   const access = await getAccess(uid, pageId)
-  if (!access.canView) return res.status(403).json({ error: 'No access to this page' })
+  if (!access.canView) {
+    // Refused here, so refused its remarks too -- whatever an earlier visit
+    // recorded for this page goes with it.
+    await forgetReach(uid, pageId)
+    return res.status(403).json({ error: 'No access to this page' })
+  }
 
   const page = await getPage(pageId)
 
@@ -276,7 +314,11 @@ async function handleGet(req, res, uid) {
     const tabsToRead = requested.length ? requested.filter((t) => legacy.tabs.includes(t)) : legacy.tabs
     if (tabsToRead.length === 0) return res.status(200).json({ tabs: {} })
 
-    const data = await fetchManyTabs(legacy.sheetId, tabsToRead)
+    // Admins reach every note by the rules themselves; nothing to record.
+    const [data] = await Promise.all([
+      fetchManyTabs(legacy.sheetId, tabsToRead),
+      access.isAdmin ? null : rememberReach(uid, pageId, legacy.tabs),
+    ])
     const tabHeaders = {}
     for (const [tab, result] of Object.entries(data)) {
       if (result?.headers?.length) tabHeaders[tab] = result.headers
@@ -302,7 +344,15 @@ async function handleGet(req, res, uid) {
     return res.status(200).json({ tabs: {}, error: 'None of the requested tabs belong to this page' })
   }
 
-  const data = await fetchRefs(refsToRead, sources)
+  // Recorded alongside the fetch rather than after it, so it costs the page
+  // load nothing -- and finished before the answer goes back, so the notes
+  // listener the table opens next is already allowed. The WHOLE allowed set,
+  // not just what this request read: a page asking for one tab at a time
+  // must not lose the remarks on its others.
+  const [data] = await Promise.all([
+    fetchRefs(refsToRead, sources),
+    access.isAdmin ? null : rememberReach(uid, pageId, allowed),
+  ])
   syncHeaders(data)
 
   // PRIVATE, not `s-maxage`. This response is spreadsheet data chosen by

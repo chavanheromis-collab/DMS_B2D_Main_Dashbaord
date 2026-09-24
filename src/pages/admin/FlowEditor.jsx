@@ -104,8 +104,6 @@ export default function FlowEditor({ widget, tabs, tabHeaders, set }) {
   const setTrees = (next) => setFlow({ trees: next, levels: [], conditions: [] })
   const treeOps = listOps(trees, setTrees)
 
-  const columnsOf = (tab) => tabHeaders?.[tab] || []
-
   /**
    * Every column this flow can put in front of somebody, joins included.
    *

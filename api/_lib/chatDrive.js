@@ -140,11 +140,17 @@ export async function chatFolderId() {
  * storage bucket this replaced -- a long unguessable link -- and it is
  * written down in the README rather than left to be discovered.
  */
-export async function uploadChatImage({ bytes, mimeType, name }) {
+export async function uploadChatImage({ bytes, mimeType, name, uploader = '' }) {
   const parent = await chatFolderId()
   const boundary = `cus${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
 
-  const meta = JSON.stringify({ name: name || 'chat image', parents: [parent] })
+  // Who sent it rides on the file itself, so removing it can be limited to
+  // that person without a second record that could drift from the first.
+  const meta = JSON.stringify({
+    name: name || 'chat image',
+    parents: [parent],
+    appProperties: uploader ? { uploader } : {},
+  })
   const body = Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n`),
     Buffer.from(`--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
@@ -158,7 +164,7 @@ export async function uploadChatImage({ bytes, mimeType, name }) {
     body,
   })
 
-  await driveFetch(`${BASE}/files/${file.id}/permissions?supportsAllDrives=true`, {
+  await driveFetch(`${BASE}/files/${encodeURIComponent(file.id)}/permissions?supportsAllDrives=true`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ role: 'reader', type: 'anyone' }),
@@ -184,19 +190,32 @@ export async function uploadChatImage({ bytes, mimeType, name }) {
  * has, and it is the better default regardless: "I changed my mind about
  * that picture" should be undoable from the Drive trash rather than final.
  */
-export async function deleteChatImage(fileId) {
+export async function deleteChatImage(fileId, { uid = '', isAdmin = false } = {}) {
   const id = String(fileId || '').trim()
   if (!id) return false
+  // Encoded: the id goes into a URL path, and a `/` or `?` in something the
+  // browser sent must not be able to reshape the request.
+  const path = encodeURIComponent(id)
 
   const parent = await chatFolderId()
-  const file = await driveFetch(`${BASE}/files/${id}?fields=parents&supportsAllDrives=true`)
+  const file = await driveFetch(`${BASE}/files/${path}?fields=parents,appProperties&supportsAllDrives=true`)
   if (!file?.parents?.includes(parent)) {
     const err = new Error('That file is not a chat picture')
     err.statusCode = 403
     throw err
   }
+  // Only the person who sent it. Every chat picture shares one folder, so
+  // "is it a chat picture" alone let anybody break the images in other
+  // people's messages. A picture from before uploads were signed has no
+  // sender on it, and only an admin may remove one of those.
+  const uploader = file?.appProperties?.uploader || ''
+  if (!isAdmin && (!uploader || uploader !== uid)) {
+    const err = new Error('Only the person who sent that picture can remove it')
+    err.statusCode = 403
+    throw err
+  }
 
-  await driveFetch(`${BASE}/files/${id}?supportsAllDrives=true`, {
+  await driveFetch(`${BASE}/files/${path}?supportsAllDrives=true`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ trashed: true }),

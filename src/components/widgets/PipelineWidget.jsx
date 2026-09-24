@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ChevronRight, CornerDownRight } from 'lucide-react'
 import { dailyCounts } from '../../lib/dataUtils.js'
-import { chainDrill, getStagePopupRows, getStageRows, stageConditions } from '../../lib/pipelineStageData.js'
+import { chainDrill, getStagePopupRows, getStageRows } from '../../lib/pipelineStageData.js'
 import {
   ascend,
   descend,

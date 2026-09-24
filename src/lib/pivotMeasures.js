@@ -76,7 +76,47 @@ export function pivotMeasures(widget) {
     // different in the editor and identical on the page.
     column: aggNeedsColumn(m.aggregation || 'count') ? m.column || '' : '',
     format: m.format || widget?.format || 'comma',
+    filters: measureFilters(m),
   }))
+}
+
+// ---------------------------------------------------------------------
+// Filtered, or not -- per measure
+// ---------------------------------------------------------------------
+// "How many are present today, out of how many there are" is one row of
+// two numbers, and only ONE of them should move when somebody picks a
+// date. So each measure says which filters it answers to:
+//
+//   all    every filter -- the page's, and this widget's own rule and
+//          controls. What every measure did before this existed, and what
+//          an unset one still does.
+//   page   not the page's filters (dates, dropdowns, drill-downs), but still
+//          this widget's own rule and controls -- the same thing the
+//          widget-wide "ignore page filters" switch means.
+//   none   no filter at all: every row of the tab (and its blend).
+
+export const MEASURE_FILTERS = [
+  { value: 'all', label: 'Follows all filters' },
+  { value: 'page', label: 'Ignores page filters' },
+  { value: 'none', label: 'Ignores all filters' },
+]
+
+export function measureFilters(measure) {
+  return measure?.filters === 'page' || measure?.filters === 'none' ? measure.filters : 'all'
+}
+
+/**
+ * The rows each measure counts, lined up with `measures`: `null` for the
+ * widget's own rows. `rows` are those rows fully filtered, `unfiltered`
+ * before the page's filters, `bare` before any filter at all.
+ */
+export function rowsForMeasures(measures, { unfiltered, bare }) {
+  return (measures || []).map((m) => {
+    const mode = measureFilters(m)
+    if (mode === 'page') return unfiltered || null
+    if (mode === 'none') return bare || unfiltered || null
+    return null
+  })
 }
 
 /** True once a pivot is showing more than one number per group. */

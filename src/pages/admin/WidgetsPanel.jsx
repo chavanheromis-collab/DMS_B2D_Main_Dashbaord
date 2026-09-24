@@ -4,12 +4,10 @@ import { PIE3D_DEFAULTS } from '../../lib/pie3d'
 import { chromeIsTrimmed } from '../../lib/widgetChrome'
 import { ArrowRight, ChevronRight, Copy, Plus, Search, X } from 'lucide-react'
 import {
-  KPI_PALETTE,
   AGGREGATIONS,
   CHART_TYPES,
   NUMBER_FORMATS,
   PALETTE,
-  STAGE_PALETTE,
   WIDGET_TYPES,
   WIDTH_MODES,
   WIDTH_UNITS,
@@ -101,7 +99,6 @@ import {
 } from '../../lib/rowConditions'
 import BlendEditor from './BlendEditor.jsx'
 import FlowEditor, { FlowBlendEditor, flowIsBlended } from './FlowEditor.jsx'
-import { DEFAULT_FLOW, DEFAULT_FLOW_LEVEL } from '../../lib/flow'
 import { makeWidget } from '../../lib/newWidget'
 import StyleEditor from './StyleEditor.jsx'
 import WidgetControlsEditor from './WidgetControlsEditor.jsx'
