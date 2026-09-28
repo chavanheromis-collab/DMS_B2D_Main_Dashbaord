@@ -213,6 +213,8 @@ function estimateWidgetHeight(type) {
 // One empty list for every widget that runs nothing before its join, so
 // the per-widget cache sees the same thing each time. See `remember`.
 const NO_CONDITIONS = []
+// A tab with no calculated columns: one shared list, so tables memoise.
+const NO_CALCULATED = []
 
 export default function Dashboard() {
   const { pageId } = useParams()
@@ -753,6 +755,19 @@ export default function Dashboard() {
     // A calculated column can ask a named filter, so a filter edited
     // anywhere is a reason to work the columns out again.
   }, [editedByRef, sourcesById, dateOrder, namedFilters])
+
+  // Each tab's calculated column names, worked out once per source change
+  // and handed out as the same arrays -- a table memoises on them.
+  const calculatedNames = useMemo(() => {
+    const out = {}
+    for (const ref of Object.keys(computedByRef)) {
+      const { sourceId, tab } = parseRef(ref)
+      const names = computedFor(sourcesById[sourceId], tab).map((d) => d.name)
+      if (names.length) out[ref] = names
+    }
+    return out
+  }, [computedByRef, sourcesById])
+  const calculatedNamesFor = (ref) => calculatedNames[ref] || NO_CALCULATED
 
   const tabColumns = useMemo(() => {
     const out = {}
@@ -2952,6 +2967,9 @@ export default function Dashboard() {
                             // courtesy rather than the boundary.
                             rowGrants={isAdmin ? ['add', 'delete'] : access?.rowOps?.[refByLabel[widget.tab]] || []}
                             isAdmin={isAdmin}
+                            // So a calculated column added after the
+                            // table's columns were chosen still shows.
+                            calculatedColumns={calculatedNamesFor(refByLabel[widget.tab])}
                             copyTargets={copyTargetsFor(widget)}
                             onDeleteRows={handleDeleteRows}
                             onClearRows={handleClearRows}

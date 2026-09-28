@@ -53,6 +53,11 @@ import ShareRowDialog from '../ShareRowDialog.jsx'
 import { rowSnapshot, sharableColumns, shareEnabled } from '../../lib/rowShare'
 import { canSendMessages } from '../../lib/messages'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { shownTableColumns } from '../../lib/tableColumns'
+
+// One shared empty list, so a table with no calculated columns does not
+// work its columns out again on every render.
+const EMPTY_COLUMNS = []
 import { useRowNoteActions, useRowNotes } from '../../hooks/useRowNotes'
 import { countLabel, latestSummary, noteIdFor, notesEnabled, remarkCount, rowKeyOf } from '../../lib/rowNotes'
 import { isStrayValue, optionsForCell } from '../../lib/columnChoices'
@@ -220,6 +225,8 @@ export default function TableWidget({
   copyTargets = [],
   headersFor,
   isAdmin = false,
+  // The names of this tab's calculated columns -- see lib/tableColumns.js.
+  calculatedColumns = EMPTY_COLUMNS,
   onDeleteRows,
   onClearRows,
   onCopyRows,
@@ -311,11 +318,14 @@ export default function TableWidget({
 
   const pageSize = widget.pageSize || 25
 
-  // Admin's chosen columns, intersected with what the tab really has.
-  const adminColumns = useMemo(() => {
-    const chosen = widget.columns?.length ? widget.columns : tabHeaders
-    return (chosen || []).filter((c) => (tabHeaders || []).includes(c))
-  }, [widget.columns, tabHeaders])
+  // Admin's chosen columns, intersected with what the tab really has --
+  // plus any calculated column added since they were chosen, which nobody
+  // has had the chance to tick. See lib/tableColumns.js.
+  const adminColumns = useMemo(
+    () => shownTableColumns(widget, tabHeaders || [], calculatedColumns),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [widget.columns, widget.columnsSeen, tabHeaders, calculatedColumns]
+  )
 
   // Reset a stale user order whenever the admin's column set changes.
   useEffect(() => {

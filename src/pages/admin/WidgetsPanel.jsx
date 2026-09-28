@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { isPieChart, operatorMeta } from '../../lib/config'
 import { PIE3D_DEFAULTS } from '../../lib/pie3d'
 import { chromeIsTrimmed } from '../../lib/widgetChrome'
@@ -19,6 +19,9 @@ import {
   widthUnitsLabel,
 } from '../../lib/config'
 import { looksLikeDateColumn } from '../../lib/dataUtils'
+import { chooseTableColumns, shownTableColumns } from '../../lib/tableColumns'
+import { computedFor } from '../../lib/computed'
+import { parseRef } from '../../lib/refs'
 import { CARD_SIZES, VIEW_MODES, cardTitleColumn, cardViewEnabled, viewModeOf } from '../../lib/cardView'
 import { DEFAULT_PIE_OPTIONS, PIE_LABEL_STYLES, PIE_PERCENT_BASES } from '../../lib/pieData'
 import { DEFAULT_BLEND, blendIsReady, blendedHeaders } from '../../lib/blend'
@@ -3108,12 +3111,22 @@ function RowActionsEditor({ widget, set, tabOptions, labelFor, tabHeaders }) {
 }
 
 function TableEditor({ widget, cols, set }) {
-  const { tabOptions, labelFor, tabHeaders } = useWorkspaceCtx()
-  const selected = widget.columns?.length ? widget.columns : cols
+  const { tabOptions, labelFor, tabHeaders, sources } = useWorkspaceCtx()
+  // The tab's calculated columns: one added after the columns were ticked
+  // shows until somebody decides about it -- see lib/tableColumns.js.
+  const calculated = useMemo(() => {
+    const { sourceId, tab } = parseRef(widget.tab)
+    const source = (sources || []).find((s) => s.id === sourceId)
+    return computedFor(source, tab).map((d) => d.name)
+  }, [sources, widget.tab])
+  const selected = shownTableColumns(widget, cols, calculated)
   const [part, setPart] = useState('rows')
+  // Every change records what was on offer, so a calculated column left
+  // unticked stays hidden rather than coming back as "new".
+  const choose = (next) => set(chooseTableColumns(next, cols))
   function toggle(col) {
     const next = selected.includes(col) ? selected.filter((c) => c !== col) : [...selected, col]
-    set({ columns: next })
+    choose(next)
   }
 
   return (
@@ -3259,15 +3272,15 @@ function TableEditor({ widget, cols, set }) {
           <span className="text-[11px] font-medium text-slate-500">
             Visible columns ({selected.length} of {cols.length})
           </span>
-          <button className="text-[11px] text-indigo-600 underline" onClick={() => set({ columns: cols })}>
+          <button className="text-[11px] text-indigo-600 underline" onClick={() => choose(cols)}>
             All
           </button>
-          <button className="text-[11px] text-slate-400 underline" onClick={() => set({ columns: [] })}>
+          <button className="text-[11px] text-slate-400 underline" onClick={() => choose([])}>
             None
           </button>
           <button
             className="text-[11px] text-slate-400 underline"
-            onClick={() => set({ columns: cols.filter((c) => !looksLikeDateColumn(c)) })}
+            onClick={() => choose(cols.filter((c) => !looksLikeDateColumn(c)))}
             title="Hide every column that looks like a date"
           >
             Hide dates
@@ -3285,7 +3298,7 @@ function TableEditor({ widget, cols, set }) {
           {cols.length === 0 && <p className="col-span-3 py-2 text-center text-[11px] text-slate-300">No columns known yet</p>}
         </div>
 
-        <ColumnOrderEditor columns={selected} allColumns={cols} onChange={(next) => set({ columns: next })} />
+        <ColumnOrderEditor columns={selected} allColumns={cols} onChange={choose} />
       </div>
       )}
 
