@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { doc, setDoc } from 'firebase/firestore'
+import { doc, onSnapshot, setDoc } from 'firebase/firestore'
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -26,6 +26,7 @@ import { useSpace } from '../context/SpaceContext.jsx'
 import {
   activeSpace,
   spaceForPage,
+  spaceOf,
   spacesForUser,
   stampSpace,
 } from '../lib/spaces'
@@ -35,6 +36,10 @@ import { applyPageTheme, lookClass, lookOf, lookVars, pageThemeOf, styleWithLook
 import { remember } from '../lib/stableList'
 import { useStableList } from '../hooks/useStableList'
 import { useUsageTracker } from '../hooks/useUsageTracker'
+import { rememberPage } from '../lib/lastPage'
+import { READ_ONLY_MESSAGE, describeGrants, readViewAs, viewingAs, writeViewAs } from '../lib/viewAs'
+import { cleanRules, rowAccessDocId } from '../lib/rowAccess'
+import { ViewAsBanner, ViewAsButton } from '../components/ViewAsBar.jsx'
 import StickyNotes from '../components/StickyNotes.jsx'
 import { NotesLayerProvider } from '../context/NotesLayer.jsx'
 import { newNote } from '../lib/stickyNotes'
@@ -216,7 +221,30 @@ export default function Dashboard() {
   // dashboard it asked for. That is a choice already made, so the chooser
   // stands aside rather than asking it again. See App.jsx's SpaceLink.
   const fromLink = Boolean(useLocation().state?.space)
-  const { user, userDoc, isAdmin, getIdToken } = useAuth()
+  const { user, userDoc: ownDoc, isAdmin: realAdmin, getIdToken } = useAuth()
+
+  // "View as" -- an admin seeing the dashboard through somebody else's
+  // eyes. While it is on, everything below that decides what a person may
+  // see -- isAdmin, their profile, their grants, their rows -- is THAT
+  // person's, and every save is refused. See lib/viewAs.js.
+  const [viewAsUid, setViewAsUid] = useState(() => readViewAs())
+  const [viewAsDoc, setViewAsDoc] = useState(null)
+  useEffect(() => {
+    if (!realAdmin || !viewAsUid) {
+      setViewAsDoc(null)
+      return undefined
+    }
+    return onSnapshot(
+      doc(db, 'users', viewAsUid),
+      (snap) => setViewAsDoc(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+      () => setViewAsDoc(null)
+    )
+  }, [realAdmin, viewAsUid])
+  const viewing = viewingAs({ realAdmin, selfUid: user?.uid, targetUid: viewAsUid, targetDoc: viewAsDoc })
+  const isAdmin = viewing ? viewAsDoc.role === 'admin' : realAdmin
+  const userDoc = viewing ? viewAsDoc : ownDoc
+  // Whose grants and whose rows: theirs while viewing, yours otherwise.
+  const viewerUid = viewing ? viewAsUid : user?.uid
 
   // Which of this account's dashboards is open. Each has its own pages,
   // its own sheet connections and its own entrance -- see lib/spaces.js.
@@ -231,7 +259,7 @@ export default function Dashboard() {
   // Grants for EVERY page in the account, not just this dashboard's: which
   // dashboards this person may open is decided by the pages they can see in
   // each, so the answer needs all of them.
-  const { accessByPage } = useMyAccess(user?.uid, allPages.map((p) => p.id))
+  const { accessByPage } = useMyAccess(viewerUid, allPages.map((p) => p.id))
 
   const allowedSpaces = useMemo(
     () => spacesForUser(spaces, allPages, accessByPage, isAdmin),
@@ -471,8 +499,8 @@ export default function Dashboard() {
     () =>
       isAdmin
         ? null
-        : scopeFilter(access?.scope, { ...(userDoc || {}), uid: user?.uid }, `scope_${pageId}`),
-    [isAdmin, access, userDoc, user, pageId]
+        : scopeFilter(access?.scope, { ...(userDoc || {}), uid: viewerUid }, `scope_${pageId}`),
+    [isAdmin, access, userDoc, viewerUid, pageId]
   )
 
   // This user's own widget arrangement for this page.
@@ -632,7 +660,9 @@ export default function Dashboard() {
     getIdToken,
     pageId,
     neededRefs,
-    canView && !!page
+    canView && !!page,
+    // While viewing as somebody, the server sends exactly their rows.
+    viewing ? viewAsUid : null
   )
 
   // --- Ref -> label, once, for the whole page ----------------------------
@@ -1748,6 +1778,12 @@ export default function Dashboard() {
    * again rather than leaving a lie on screen.
    */
   async function handleEditCell(label, row, column, value) {
+    // Your sign-in would carry the write, under your name -- the opposite
+    // of what "view as" is showing. See lib/viewAs.js.
+    if (viewing) {
+      setEditError(READ_ONLY_MESSAGE)
+      return
+    }
     const ref = refByLabel[label]
     if (!ref) return
     await runEdits(ref, [newPending(ref, row._row, column, value)], (idToken) =>
@@ -1769,6 +1805,10 @@ export default function Dashboard() {
    * never gets ahead of the edit that caused it.
    */
   async function handleEditCells(label, writes) {
+    if (viewing) {
+      setEditError(READ_ONLY_MESSAGE)
+      return
+    }
     const ref = refByLabel[label]
     if (!ref || !writes?.length) return
     const optimistic = []
@@ -1802,6 +1842,7 @@ export default function Dashboard() {
    */
   const runRowOp = useCallback(
     async (label, work) => {
+      if (viewing) throw new Error(READ_ONLY_MESSAGE)
       const ref = refByLabel[label]
       if (!ref) throw new Error('That tab is no longer on this page')
       setSaving(true)
@@ -1820,7 +1861,7 @@ export default function Dashboard() {
         setSaving(false)
       }
     },
-    [refByLabel, getIdToken, refresh]
+    [refByLabel, getIdToken, refresh, viewing]
   )
 
   const handleDeleteRows = useCallback(
@@ -2228,6 +2269,11 @@ export default function Dashboard() {
           </button>
         </>
       )}
+      {/* Offered to a real admin whoever they are viewing as -- it is also
+          the way to switch to somebody else. */}
+      {realAdmin && (
+        <ViewAsButton current={viewing ? viewAsUid : null} onPick={pickViewAs} selfUid={user?.uid} />
+      )}
       {isAdmin && (
         <button
           onClick={() => {
@@ -2338,16 +2384,48 @@ export default function Dashboard() {
     [pageControls, effectiveValues, effectiveButtonIds, crossFilters]
   )
 
+  // The page last open in this dashboard, for the admin panel's back arrow
+  // -- see lib/lastPage.js. Only a page that is really in this dashboard.
+  useEffect(() => {
+    if (page?.id && spaceOf(page) === spaceId) rememberPage(spaceId, page.id)
+  }, [page, spaceId])
+
   // Who opened this page, for how long, and which widgets they used -- for
   // the admin's Usage report. Not while a page is being edited, arranged,
   // designed or previewed: working on a page is not reading it.
   useUsageTracker({
     pageId: page?.id,
     space: spaceId,
-    enabled: !editing && !arranging && !designing && !phonePreview,
+    enabled: !editing && !arranging && !designing && !phonePreview && !viewing,
     rootRef: usageRootRef,
     widgetIds: view.widgets.map((w) => w.id).join(','),
   })
+
+  /** Start, switch or stop viewing as somebody. Leaves every editing mode. */
+  function pickViewAs(uid) {
+    writeViewAs(uid)
+    setViewAsUid(uid)
+    setEditing(false)
+    setArranging(false)
+    setDesigning(false)
+    setPhonePreview(false)
+    setEditTarget(null)
+  }
+
+  // This dashboard's row-access rules, only while viewing -- the banner
+  // says what they come to for this person.
+  const [viewRules, setViewRules] = useState([])
+  useEffect(() => {
+    if (!viewing) return undefined
+    return onSnapshot(
+      doc(db, 'settings', rowAccessDocId(spaceId)),
+      (snap) => setViewRules(cleanRules(snap.exists() ? snap.data()?.rules : [])),
+      () => setViewRules([])
+    )
+  }, [viewing, spaceId])
+  const viewAsLines = viewing
+    ? describeGrants(access, { person: viewAsDoc, rules: viewRules, labelFor, widgets: page?.widgets || [] })
+    : []
 
   /** One widget's phone settings, saved -- only when something changed. */
   const setPhone = (widgetId, patch) => {
@@ -3157,6 +3235,10 @@ export default function Dashboard() {
           ...(design.maxWidth > 0 ? { maxWidth: design.maxWidth, marginInline: 'auto' } : null),
         }}
       >
+        {viewing && (
+          <ViewAsBanner person={viewAsDoc} lines={viewAsLines} onStop={() => pickViewAs(null)} />
+        )}
+
         {/* This person's own notes, over the whole page rather than inside
             the canvas: a note is ABOUT the dashboard, not part of it, and
             belongs wherever its writer put it -- over a chart, in a margin,
@@ -3284,7 +3366,16 @@ export default function Dashboard() {
 
         {!wsLoading && page && !canView && (
           <div className="card py-10 text-center text-slate-400">
-            🔒 You don’t have access to <strong>{page.name}</strong> yet. Ask an admin to grant it.
+            {viewing ? (
+              <>
+                🔒 <strong>{viewAsDoc.name || viewAsDoc.email}</strong> cannot open <strong>{page.name}</strong>. Grant it
+                under Users &amp; Access.
+              </>
+            ) : (
+              <>
+                🔒 You don’t have access to <strong>{page.name}</strong> yet. Ask an admin to grant it.
+              </>
+            )}
           </div>
         )}
 

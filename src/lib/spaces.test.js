@@ -381,7 +381,8 @@ test('...and still hands back every page, for deciding which dashboards to offer
   const hook = src('src/hooks/useWorkspace.js')
   assert.ok(hook.includes('allPages: pages'))
   const dash = src('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('useMyAccess(user?.uid, allPages.map((p) => p.id))'))
+  // `viewerUid` is the person themselves -- or, for an admin using "view as", whoever they are viewing as.
+  assert.ok(dash.includes('useMyAccess(viewerUid, allPages.map((p) => p.id))'))
   assert.ok(dash.includes('spacesForUser(spaces, allPages, accessByPage, isAdmin)'))
 })
 

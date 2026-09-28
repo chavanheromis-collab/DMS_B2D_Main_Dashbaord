@@ -9,6 +9,7 @@ import { buildLabelMap, makeRef, refLabel } from '../lib/refs'
 import { migrateLegacy, newPageId, sortPages } from '../lib/workspace'
 import { inSpace, stampSpace } from '../lib/spaces'
 import { filterPagesFor, sourcesFor } from '../lib/membership'
+import { backToDashboard } from '../lib/lastPage'
 import { useSpace } from '../context/SpaceContext.jsx'
 import { normalizeControls } from '../lib/pageControls'
 import { computedFor, computedHeaders } from '../lib/computed'
@@ -266,8 +267,11 @@ export default function Admin() {
   return (
     <WorkspaceCtx.Provider value={ctx}>
       <div className="min-h-screen space-y-4 p-4 md:p-6">
+        {/* Back INTO the dashboard being administered -- the page last open
+            in it -- not out to the tiles of every dashboard, which is where
+            the root goes when there is more than one. See lib/lastPage.js. */}
         <Link
-          to="/"
+          to={backToDashboard(spaceId, allPages)}
           title="Back to dashboard"
           className="fixed left-4 top-4 z-40 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-md backdrop-blur transition-all hover:scale-105 hover:border-slate-300 hover:shadow-lg active:scale-95"
         >
