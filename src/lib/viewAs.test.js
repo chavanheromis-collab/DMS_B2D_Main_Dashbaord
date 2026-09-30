@@ -78,3 +78,13 @@ test('the page decides everything from THEIR access, and saves nothing', () => {
   assert.ok(dash.includes('if (viewing) throw new Error(READ_ONLY_MESSAGE)'), 'row operations refused')
   assert.ok(dash.includes('!phonePreview && !viewing'), 'not counted as their usage')
 })
+
+test('the person list floats above every widget and banner', () => {
+  // Inside the header it was painted under each card after it: every card
+  // makes its own stacking context, which no z-index in the header beats.
+  const bar = read('src/components/ViewAsBar.jsx')
+  assert.ok(bar.includes('createPortal('))
+  assert.ok(bar.includes('document.body'))
+  assert.ok(bar.includes('fixed z-[9990]'))
+  assert.ok(bar.includes('!panel.current?.contains(e.target)'), 'a click inside the list does not close it')
+})

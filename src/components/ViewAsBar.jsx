@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, ScanEye, Search, X } from 'lucide-react'
 import { usePeople } from '../hooks/useMessages'
 
@@ -11,14 +12,44 @@ export function ViewAsButton({ current, onPick, selfUid }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const box = useRef(null)
+  const panel = useRef(null)
+  // Where the list is drawn, in the window. It is PORTALLED to <body>:
+  // inside the header it sat under every widget card and banner after it,
+  // because each of those makes its own stacking context (an entrance
+  // animation, a sticky banner) that no z-index inside the header can
+  // climb over. Anchored to the button, and kept inside the window.
+  const [pos, setPos] = useState(null)
+
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const place = () => {
+      const r = box.current?.getBoundingClientRect()
+      if (!r) return
+      const width = Math.min(288, window.innerWidth - 16)
+      const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8))
+      setPos({ top: r.bottom + 6, left, width })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return undefined
     const away = (e) => {
-      if (!box.current?.contains(e.target)) setOpen(false)
+      if (!box.current?.contains(e.target) && !panel.current?.contains(e.target)) setOpen(false)
     }
+    const escape = (e) => e.key === 'Escape' && setOpen(false)
     document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', escape)
+    }
   }, [open])
 
   // Not admins -- they see everything, which is not a view worth checking --
@@ -42,8 +73,12 @@ export function ViewAsButton({ current, onPick, selfUid }) {
       >
         <ScanEye size={15} />
       </button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+      {open && pos && createPortal(
+        <div
+          ref={panel}
+          className="theme-exempt fixed z-[9990] rounded-xl border border-slate-200 bg-white p-2 shadow-2xl"
+          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: `calc(100vh - ${Math.round(pos.top) + 12}px)`, overflowY: 'auto' }}
+        >
           <p className="px-1 pb-1.5 text-[11px] leading-snug text-slate-500">
             See the dashboard as this person does — their pages, rows, hidden widgets and rights. Nothing can be
             changed while viewing.
@@ -80,7 +115,8 @@ export function ViewAsButton({ current, onPick, selfUid }) {
               </button>
             ))}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

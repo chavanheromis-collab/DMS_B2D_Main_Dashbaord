@@ -55,6 +55,8 @@ import {
 } from './ui.jsx'
 import { BUTTON_ACTIONS, actionMeta, actionProblem, buttonAction, holdsState } from '../../lib/buttonActions'
 import ConditionBuilder from './ConditionBuilder.jsx'
+import MultiValuePicker from '../../components/MultiValuePicker.jsx'
+import { joinValues } from '../../lib/multiValue'
 import VisibilityEditor from './VisibilityEditor.jsx'
 import { conditionCount, emptyRowCondition } from '../../lib/rowConditions'
 import EmojiPicker from './EmojiPicker.jsx'
@@ -274,6 +276,24 @@ function ValueBox({ value, onChange, choices, control }) {
   }
   const takesMany = takesManyValues(control)
   const chosen = takesMany ? defaultList(control) : [String(value ?? '').trim()].filter(Boolean)
+
+  // Several values: the same checkbox list every "is one of" uses, with
+  // search -- a row of chips stopped being usable past a few dozen values.
+  if (takesMany) {
+    return (
+      <>
+        <MultiValuePicker
+          values={chosen}
+          onChange={(listed) => onChange(joinValues(listed))}
+          options={list || []}
+          placeholder={list ? `Tick values (${list.length})` : 'Type values…'}
+          className="w-full"
+          ariaLabel="Default values"
+        />
+        {list && <p className="mt-0.5 text-[10px] text-slate-400">{list.length} values at the last sync</p>}
+      </>
+    )
+  }
 
   return (
     <>

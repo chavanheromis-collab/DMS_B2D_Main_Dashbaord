@@ -12,6 +12,11 @@ import {
 } from '../../lib/namedFilters'
 import { Select, TextInput, Toggle, optValue, toTabOptions, useWorkspaceCtx } from './ui.jsx'
 import FormulaInput from './FormulaInput.jsx'
+import MultiValuePicker from '../../components/MultiValuePicker.jsx'
+import { joinValues, splitValues } from '../../lib/multiValue'
+
+/** Operators whose value is a LIST -- picked with checkboxes. */
+const LIST_OPERATORS = new Set(['one_of', 'none_of'])
 import { useId } from 'react'
 
 /**
@@ -79,6 +84,18 @@ export function OperatorValue({
           columns={columns || []}
           valuesOf={valuesOf}
           className="basis-full"
+        />
+      ) : LIST_OPERATORS.has(operator) ? (
+        /* "is one of" / "is none of": a list, ticked from what the column
+           holds rather than typed with commas. Stored as the same comma
+           string the engine has always read. See lib/multiValue.js. */
+        <MultiValuePicker
+          values={splitValues(value)}
+          onChange={(list) => onChange({ value: joinValues(list) })}
+          options={list || []}
+          placeholder={list ? `Tick values (${list.length})` : 'Type values…'}
+          className="w-52"
+          ariaLabel="Values"
         />
       ) : (
         meta.arity >= 1 && (

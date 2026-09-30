@@ -17,6 +17,7 @@ import {
   withUserValues,
 } from '../../lib/rowAccess'
 import { Btn, Select, stableEqual, useWorkspaceCtx } from './ui.jsx'
+import MultiValuePicker from '../../components/MultiValuePicker.jsx'
 
 /**
  * Row access by who somebody is -- see lib/rowAccess.js.
@@ -119,11 +120,6 @@ export default function RowAccessPanel() {
       {/* --- the rules ------------------------------------------------ */}
       <div className="rounded-xl border border-slate-200 bg-white p-3">
         <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Rules for this dashboard</p>
-        <datalist id="ra-columns">
-          {allColumns.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
         <div className="space-y-2">
           {rules.length === 0 && (
             <p className="text-xs text-slate-400">No rules — everybody sees every row of the pages they can open.</p>
@@ -143,13 +139,13 @@ export default function RowAccessPanel() {
                     aria-label="Attribute name"
                   />
                   <span>of each person limits the column</span>
-                  <input
-                    value={columns}
-                    list="ra-columns"
-                    onChange={(e) => setRule(i, { columns: e.target.value })}
-                    placeholder="Region  (or several: Region, Zone)"
-                    className="w-56 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
-                    aria-label="Column name"
+                  <MultiValuePicker
+                    values={valuesFromText(rule.columns)}
+                    onChange={(list) => setRule(i, { columns: list })}
+                    options={allColumns}
+                    placeholder="Pick the column (or several spellings)"
+                    className="w-56"
+                    ariaLabel="Column name"
                   />
                   <span>· no value sees</span>
                   <Select
@@ -218,14 +214,6 @@ function PeopleGrid({ people, rules, suggestions }) {
           className="ml-auto w-48 rounded-lg border border-slate-200 px-2 py-1 text-xs"
         />
       </div>
-      {rules.map((r) => (
-        <datalist key={r.id} id={`ra-values-${r.id}`}>
-          <option value={ALL_VALUES}>Every value</option>
-          {(lists[r.id] || []).map((v) => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
-      ))}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[520px] text-xs">
           <thead>
@@ -252,7 +240,7 @@ function PeopleGrid({ people, rules, suggestions }) {
                     </td>
                   ) : (
                     <td key={r.id} className="px-2 py-1.5">
-                      <ValueCell person={p} rule={r} />
+                      <ValueCell person={p} rule={r} options={lists[r.id] || []} />
                     </td>
                   )
                 )}
@@ -262,45 +250,39 @@ function PeopleGrid({ people, rules, suggestions }) {
         </table>
       </div>
       <p className="border-t border-slate-100 px-3 py-2 text-[10px] text-slate-400">
-        Several values: separate with commas. <code>*</code> means every value. Saved when you leave the box.
+        Tick one value or several, or “Every value”. Saved as you tick.
       </p>
     </div>
   )
 }
 
-function ValueCell({ person, rule }) {
-  const current = userValues(person, rule.attribute).join(', ')
-  const [text, setText] = useState(current)
+function ValueCell({ person, rule, options }) {
+  const current = userValues(person, rule.attribute)
   const [state, setState] = useState('')
-  useEffect(() => setText(current), [current])
 
-  async function commit() {
-    if (valuesFromText(text).join('\u0000') === valuesFromText(current).join('\u0000')) return
+  async function commit(list) {
     setState('saving')
     try {
       // The whole map, replaced: a merge could add a value but never take
       // one away.
-      await updateDoc(doc(db, 'users', person.id), { rowAccess: withUserValues(person.rowAccess, rule.attribute, text) })
+      await updateDoc(doc(db, 'users', person.id), { rowAccess: withUserValues(person.rowAccess, rule.attribute, list) })
       setState('')
     } catch (e) {
       setState(e?.message || 'failed')
     }
   }
 
-  const empty = valuesFromText(text).length === 0
+  const empty = current.length === 0
   return (
-    <div>
-      <input
-        value={text}
-        list={`ra-values-${rule.id}`}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    <div className={empty && rule.missing !== 'all' ? 'rounded-lg ring-1 ring-amber-200' : ''}>
+      <MultiValuePicker
+        values={current}
+        onChange={commit}
+        options={options}
+        allToken={{ value: ALL_VALUES, label: 'Every value' }}
         placeholder={rule.missing === 'all' ? 'not limited' : 'none — sees nothing'}
-        className={`w-full min-w-[9rem] rounded-lg border px-2 py-1 text-xs ${
-          empty && rule.missing !== 'all' ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200'
-        }`}
-        aria-label={`${rule.attribute} for ${person.name || person.email}`}
+        className="w-full"
+        ariaLabel={`${rule.attribute} for ${person.name || person.email}`}
       />
       {state && state !== 'saving' && <p className="text-[10px] text-rose-600">{state}</p>}
     </div>
