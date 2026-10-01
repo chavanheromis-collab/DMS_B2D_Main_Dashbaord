@@ -391,7 +391,17 @@ function conditionsForTab(conditions, tab, columns) {
  * exact array they were given, so a flow with no controls costs nothing
  * beyond the copy.
  */
-export function applyWidgetControlsByTab(rowsByTab, controls, values, { dateOrder = 'DMY', primaryTab = '', headersByTab = {} } = {}) {
+export function applyWidgetControlsByTab(
+  rowsByTab,
+  controls,
+  values,
+  { dateOrder = 'DMY', primaryTab = '', headersByTab = {}, lookupTabs = [] } = {}
+) {
+  // Tabs only joined on for extra columns (a flow's blend targets -- see
+  // flowLookupTabs in lib/flow.js). A button narrows one of these only with
+  // a condition written ON it; never by a named condition that merely finds
+  // the same column names there, nor by one that names no tab.
+  const lookups = new Set(lookupTabs || [])
   const out = { ...(rowsByTab || {}) }
   const list = (controls || []).filter((c) => controlIsActive(c, values?.[c.id]))
   if (list.length === 0) return out
@@ -406,7 +416,9 @@ export function applyWidgetControlsByTab(rowsByTab, controls, values, { dateOrde
   for (const control of buttons) {
     for (const tab of Object.keys(out)) {
       if (!out[tab]?.length) continue
-      const conds = conditionsForTab(control.conditions, tab, headersByTab?.[tab])
+      const conds = lookups.has(tab)
+        ? (control.conditions || []).filter((c) => c && c.tab === tab)
+        : conditionsForTab(control.conditions, tab, headersByTab?.[tab])
       // A button with nothing to say about this tab leaves it alone --
       // silence, not an empty table. The same rule a page button follows.
       if (conds.length === 0) continue

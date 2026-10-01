@@ -243,7 +243,8 @@ test('the Flow widget is handed its own controls, narrowed per tab, not the raw 
   assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.raw || rawRowsByLabel, w.controls, controlValues[w.id], opts)'))
   // Scoped to the widget's own tab and headers, and falling back to the
   // plain maps when it has no controls at all.
-  assert.ok(dash.includes('const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel }'))
+  // ...and a flow's blend targets left whole -- see flowBlendLookup.test.js.
+  assert.ok(dash.includes('const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel, lookupTabs }'))
   assert.ok(dash.includes('rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}'))
   assert.equal(/applyWidgetControlsByTab\(ruledTabs/.test(dash), false, 'no longer applied inline while drawing')
 })

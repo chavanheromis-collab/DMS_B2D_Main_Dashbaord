@@ -1046,6 +1046,39 @@ export function flowBlendRefs(widget) {
 }
 
 /**
+ * The tabs this flow only LOOKS THINGS UP in: blended onto a tree for its
+ * extra columns, and not read by any tree or level of its own.
+ *
+ * The flow's own buttons must not narrow these by accident. A named
+ * condition reaches every tab that has the columns it reads -- and a
+ * blended tab very often has the same columns as the tab it is joined to
+ * (Customers beside Final: Source, Model, Assign_To...). Narrowing it with
+ * a condition written about the OTHER tab drops the very rows the join was
+ * looking for, and every row's detail loses its blended columns the moment
+ * the button is pressed. See applyWidgetControlsByTab's `lookupTabs`.
+ *
+ * In the space the widget's tabs are in: `mapFn` turns a blend ref into
+ * it, because `mapTabFields` moves every `tab` and leaves `blend.ref` alone.
+ */
+export function flowLookupTabs(widget, mapFn = (r) => r) {
+  const read = new Set()
+  if (widget?.tab) read.add(widget.tab)
+  const walkLevels = (levels) => {
+    for (const level of levels || []) {
+      if (level?.tab) read.add(level.tab)
+      for (const branch of level?.branches || []) walkLevels(branch?.levels)
+    }
+  }
+  for (const tree of flowTrees(widget)) {
+    if (tree.tab) read.add(tree.tab)
+    walkLevels(tree.levels)
+  }
+  return flowBlendRefs(widget)
+    .map(mapFn)
+    .filter((tab) => tab && !read.has(tab))
+}
+
+/**
  * The flow with its blend targets rewritten by `mapFn`, exactly as
  * `mapTabFields` rewrites its tabs.
  *

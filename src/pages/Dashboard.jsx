@@ -109,7 +109,7 @@ import {
 import { applyComputed, computedFor, computedHeaders } from '../lib/computed'
 import { useNamedFilters } from '../hooks/useNamedFilters'
 import { blendIsReady, blendRows, blendedHeaders } from '../lib/blend'
-import { flowBlendRefs, mapFlowBlendRefs } from '../lib/flow'
+import { flowBlendRefs, flowLookupTabs, mapFlowBlendRefs } from '../lib/flow'
 import { normalizeKey } from '../lib/dataUtils'
 import { canViewPage, canvasFor, canvasLabelFor, emptyPage, newPageId, sidebarPages, visibleWidgetsFor } from '../lib/workspace'
 import { styleClass, styleVars, withPageTheme } from '../lib/widgetStyle'
@@ -1124,9 +1124,13 @@ export default function Dashboard() {
     for (const w of view.widgets) {
       if ((w.type !== 'pipeline' && w.type !== 'flow') || !(w.controls || []).length) continue
       const ruled = ruledTabsByWidget[w.id]
-      const deps = [ruled, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues[w.id], dateOrder]
+      const deps = [ruled, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues[w.id], dateOrder, labelFor]
       out[w.id] = remember(controlledCache.current, w, deps, () => {
-        const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel }
+        // A flow's blend targets are looked up in, not filtered: its own
+        // buttons leave them whole so every row's details keep their
+        // blended columns. See flowLookupTabs.
+        const lookupTabs = w.type === 'flow' ? flowLookupTabs(w, labelFor) : []
+        const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel, lookupTabs }
         return {
           rows: applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts),
           raw: applyWidgetControlsByTab(ruled?.raw || rawRowsByLabel, w.controls, controlValues[w.id], opts),
@@ -1134,7 +1138,7 @@ export default function Dashboard() {
       })
     }
     return out
-  }, [view.widgets, ruledTabsByWidget, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues, dateOrder])
+  }, [view.widgets, ruledTabsByWidget, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues, dateOrder, labelFor])
 
   // --- Interaction -------------------------------------------------------
   /**
