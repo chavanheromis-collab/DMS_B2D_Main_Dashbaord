@@ -37,6 +37,7 @@ import { remember } from '../lib/stableList'
 import { useStableList } from '../hooks/useStableList'
 import { useUsageTracker } from '../hooks/useUsageTracker'
 import { rememberPage } from '../lib/lastPage'
+import { skipKey, skipNote, withoutControls } from '../lib/controlReach'
 import { READ_ONLY_MESSAGE, describeGrants, readViewAs, viewingAs, writeViewAs } from '../lib/viewAs'
 import { cleanRules, rowAccessDocId } from '../lib/rowAccess'
 import { ViewAsBanner, ViewAsButton } from '../components/ViewAsBar.jsx'
@@ -108,7 +109,7 @@ import {
 } from '../lib/widgetNest'
 import { applyComputed, computedFor, computedHeaders } from '../lib/computed'
 import { useNamedFilters } from '../hooks/useNamedFilters'
-import { blendIsReady, blendRows, blendedHeaders } from '../lib/blend'
+import { blendIsReady, blendRows, blendedHeaders, joinUnderPageFilters } from '../lib/blend'
 import { flowBlendRefs, flowLookupTabs, mapFlowBlendRefs } from '../lib/flow'
 import { normalizeKey } from '../lib/dataUtils'
 import { canViewPage, canvasFor, canvasLabelFor, emptyPage, newPageId, sidebarPages, visibleWidgetsFor } from '../lib/workspace'
@@ -790,7 +791,10 @@ export default function Dashboard() {
     return out
   }, [computedByRef, scope, dateOrder, tabColumns])
 
-  const filteredByRef = useMemo(() => {
+  // The page's controls over every tab, with a given set of them -- all of
+  // them for the page, fewer for a widget told some do not apply to it
+  // (see lib/controlReach.js). One function, so the two cannot drift.
+  const runPageFilters = useCallback((filters, buttons) => {
     const first = {}
     for (const [ref, data] of Object.entries(scopedByRef)) {
       first[ref] = applyFilters(data.rows || [], {
@@ -835,17 +839,34 @@ export default function Dashboard() {
       out[ref] = applyFilters(rows, { tab: ref, crossFilters: bridges, dateOrder })
     }
     return out
-  }, [
-    scopedByRef,
-    filters,
-    effectiveValues,
-    buttons,
-    effectiveButtonIds,
-    crossFiltersByRef,
-    search,
-    dateOrder,
-    tabColumns,
-  ])
+  }, [scopedByRef, effectiveValues, effectiveButtonIds, crossFiltersByRef, search, dateOrder, tabColumns])
+
+  const filteredByRef = useMemo(() => runPageFilters(filters, buttons), [runPageFilters, filters, buttons])
+
+  // Widgets told that some page controls do not apply to them -- most often
+  // "the date filter does not narrow this one". One extra run per DIFFERENT
+  // set of skipped controls, not per widget: ten widgets all skipping the
+  // date range cost one run between them. Nothing is run while every
+  // widget follows every control, which is nearly every page.
+  const skipKeys = useMemo(
+    () => [...new Set(allowedWidgets.map(skipKey).filter(Boolean))].sort().join('\n'),
+    [allowedWidgets]
+  )
+  const filteredBySkip = useMemo(() => {
+    const out = {}
+    for (const key of skipKeys ? skipKeys.split('\n') : []) {
+      const narrowed = withoutControls({ filters, buttons }, key.split('|'))
+      // A widget skipping a control the page no longer has reads the page's
+      // own rows -- the same answer, without a second run.
+      out[key] =
+        narrowed.filters.length === filters.length && narrowed.buttons.length === buttons.length
+          ? null
+          : runPageFilters(narrowed.filters, narrowed.buttons)
+    }
+    return out
+  }, [skipKeys, filters, buttons, runPageFilters])
+  /** The page-filtered rows by ref, as THIS widget is narrowed. */
+  const filteredFor = (w) => filteredBySkip[skipKey(w)] || filteredByRef
 
   // --- Re-key everything by human label ---------------------------------
   const headersByLabel = useMemo(() => {
@@ -859,6 +880,20 @@ export default function Dashboard() {
     for (const [ref, rows] of Object.entries(filteredByRef)) out[labelFor(ref)] = rows
     return out
   }, [filteredByRef, labelFor])
+
+  // The same, per set of skipped controls -- see `filteredBySkip`.
+  const rowsByLabelBySkip = useMemo(() => {
+    const out = {}
+    for (const [key, byRef] of Object.entries(filteredBySkip)) {
+      if (!byRef) continue
+      const map = {}
+      for (const [ref, rows] of Object.entries(byRef)) map[labelFor(ref)] = rows
+      out[key] = map
+    }
+    return out
+  }, [filteredBySkip, labelFor])
+  /** The page-filtered rows by label, as THIS widget is narrowed. */
+  const rowsByLabelFor = (w) => rowsByLabelBySkip[skipKey(w)] || rowsByLabel
 
   const rawRowsByLabel = useMemo(() => {
     const out = {}
@@ -1046,20 +1081,26 @@ export default function Dashboard() {
       // one; each widget then picks between them according to its own
       // `ignoreFilters` setting, exactly as it does for an unblended tab.
       const before = beforeJoinByWidget[w.id] || NO_CONDITIONS
+      const filtered = filteredFor(w)
       const deps = [
-        filteredByRef[w.tab],
-        filteredByRef[w.blend.ref],
+        filtered[w.tab],
+        filtered[w.blend.ref],
         scopedByRef[w.tab],
         scopedByRef[w.blend.ref],
         before,
         dateOrder,
       ]
       out[w.id] = remember(blendCache.current, w, deps, () => {
-      const left = filteredByRef[w.tab] || []
+      const left = filtered[w.tab] || []
       const match = w.rowMatch === 'any' ? 'any' : 'all'
-      const right = narrowRows(filteredByRef[w.blend.ref] || [], before, match, dateOrder)
+      const right = narrowRows(filtered[w.blend.ref] || [], before, match, dateOrder)
+      // The joined tab before the page's filters -- the reader's row access
+      // and this widget's own before-join conditions still on it. What a
+      // page filter on that tab then does is the blend's own choice; by
+      // default a lookup is a lookup. See joinUnderPageFilters.
+      const rightAll = narrowRows(scopedByRef[w.blend.ref]?.rows || [], before, match, dateOrder)
       return {
-        rows: blendRows(left, right, w.blend, scopedByRef[w.blend.ref]?.headers || [], dateOrder),
+        rows: joinUnderPageFilters(left, rightAll, right, w.blend, scopedByRef[w.blend.ref]?.headers || [], dateOrder),
         headers: blendedHeaders(
           scopedByRef[w.tab]?.headers || [],
           scopedByRef[w.blend.ref]?.headers || [],
@@ -1091,7 +1132,7 @@ export default function Dashboard() {
       })
     }
     return out
-  }, [allowedWidgets, filteredByRef, scopedByRef, beforeJoinByWidget, dateOrder])
+  }, [allowedWidgets, filteredByRef, filteredBySkip, scopedByRef, beforeJoinByWidget, dateOrder])
 
   // The widgets handed every tab's rows -- a KPI's comparison tab, a
   // pipeline's stages, a flow's trees -- get their rule over the whole map:
@@ -1103,13 +1144,14 @@ export default function Dashboard() {
     const out = {}
     for (const w of view.widgets) {
       if (!MULTI_TAB_TYPES.includes(w.type) || !hasRowConditions(w)) continue
-      out[w.id] = remember(ruledCache.current, w, [rowsByLabel, rawRowsByLabel, headersByLabel, dateOrder], () => ({
-        rows: applyRowConditionsByTab(rowsByLabel, w, headersByLabel, dateOrder),
+      const mine = rowsByLabelFor(w)
+      out[w.id] = remember(ruledCache.current, w, [mine, rawRowsByLabel, headersByLabel, dateOrder], () => ({
+        rows: applyRowConditionsByTab(mine, w, headersByLabel, dateOrder),
         raw: applyRowConditionsByTab(rawRowsByLabel, w, headersByLabel, dateOrder),
       }))
     }
     return out
-  }, [view.widgets, rowsByLabel, rawRowsByLabel, headersByLabel, dateOrder])
+  }, [view.widgets, rowsByLabel, rowsByLabelBySkip, rawRowsByLabel, headersByLabel, dateOrder])
 
   // A pipeline's and a flow's OWN controls, over the map their rule left.
   //
@@ -1124,7 +1166,8 @@ export default function Dashboard() {
     for (const w of view.widgets) {
       if ((w.type !== 'pipeline' && w.type !== 'flow') || !(w.controls || []).length) continue
       const ruled = ruledTabsByWidget[w.id]
-      const deps = [ruled, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues[w.id], dateOrder, labelFor]
+      const mine = rowsByLabelFor(w)
+      const deps = [ruled, mine, rawRowsByLabel, headersByLabel, controlValues[w.id], dateOrder, labelFor]
       out[w.id] = remember(controlledCache.current, w, deps, () => {
         // A flow's blend targets are looked up in, not filtered: its own
         // buttons leave them whole so every row's details keep their
@@ -1132,13 +1175,13 @@ export default function Dashboard() {
         const lookupTabs = w.type === 'flow' ? flowLookupTabs(w, labelFor) : []
         const opts = { dateOrder, primaryTab: w.tab, headersByTab: headersByLabel, lookupTabs }
         return {
-          rows: applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts),
+          rows: applyWidgetControlsByTab(ruled?.rows || mine, w.controls, controlValues[w.id], opts),
           raw: applyWidgetControlsByTab(ruled?.raw || rawRowsByLabel, w.controls, controlValues[w.id], opts),
         }
       })
     }
     return out
-  }, [view.widgets, ruledTabsByWidget, rowsByLabel, rawRowsByLabel, headersByLabel, controlValues, dateOrder, labelFor])
+  }, [view.widgets, ruledTabsByWidget, rowsByLabel, rowsByLabelBySkip, rawRowsByLabel, headersByLabel, controlValues, dateOrder, labelFor])
 
   // --- Interaction -------------------------------------------------------
   /**
@@ -2485,7 +2528,7 @@ export default function Dashboard() {
                 // that map -- see `controlledTabsByWidget`.
                 const controlledTabs = controlledTabsByWidget[widget.id]
                 const preControl = applyRowConditions(
-                  blended ? blended.rows : rowsByLabel[widget.tab] || [],
+                  blended ? blended.rows : rowsByLabelFor(widget)[widget.tab] || [],
                   rule,
                   widget.tab,
                   dateOrder,
@@ -2798,10 +2841,31 @@ export default function Dashboard() {
                             every type has them. */}
                         {ownControls}
 
+                        {/* A page control this widget was told to ignore,
+                            said where it matters: only while that control
+                            is actually set, so a reader comparing this card
+                            with its neighbours knows why the numbers differ.
+                            See lib/controlReach.js. */}
+                        {(() => {
+                          const note = skipNote(
+                            widget,
+                            pageControls.filter((c) =>
+                              c.kind === 'button'
+                                ? effectiveButtonIds.includes(c.id)
+                                : filterIsActive(c, effectiveValues[c.id])
+                            )
+                          )
+                          return note ? (
+                            <p className="no-print mb-1 inline-flex items-center gap-1 rounded-full bg-slate-100/90 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                              {note}
+                            </p>
+                          ) : null
+                        })()}
+
                         {widget.type === 'kpi' && (
                           <KpiWidget
                             {...common}
-                            rowsByTab={ruledTabs?.rows || rowsByLabel}
+                            rowsByTab={ruledTabs?.rows || rowsByLabelFor(widget)}
                             rawRowsByTab={ruledTabs?.raw || rawRowsByLabel}
                             onCrossFilter={drill}
                             isDrilled={crossFilters.some((c) => c.id === `kpi_${widget.id}`)}
@@ -2874,7 +2938,7 @@ export default function Dashboard() {
                         {widget.type === 'pipeline' && (
                           <PipelineWidget
                             widget={widget}
-                            rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabel}
+                            rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabelFor(widget)}
                             rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}
                             crossFilters={crossFilters}
                             onCrossFilter={drill}
@@ -2906,7 +2970,7 @@ export default function Dashboard() {
                             // where the tree's own tab is known -- there is
                             // nothing for the widget-level blend to do
                             // here.
-                            rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabel}
+                            rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabelFor(widget)}
                             rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}
                             headersByTab={headersByLabel}
                             crossFilters={crossFilters}
@@ -2997,7 +3061,7 @@ export default function Dashboard() {
                             // DIFFERENT tab, and this is where every tab's
                             // rows are. The widget is handed the finished
                             // lists rather than the whole workspace.
-                            columnChoices={buildChoices(widget, rowsByLabel)}
+                            columnChoices={buildChoices(widget, rowsByLabelFor(widget))}
                             // What a row sent from this table says it came
                             // from, and the page its recipient can open.
                             shareFrom={{ pageId, pageName: page?.name }}

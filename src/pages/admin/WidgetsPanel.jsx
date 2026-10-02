@@ -20,6 +20,7 @@ import {
 } from '../../lib/config'
 import { looksLikeDateColumn } from '../../lib/dataUtils'
 import { chooseTableColumns, shownTableColumns } from '../../lib/tableColumns'
+import { controlApplies, isDateControl, narrowingControls, skippedControls, toggleSkip } from '../../lib/controlReach'
 import { computedFor } from '../../lib/computed'
 import { parseRef } from '../../lib/refs'
 import { CARD_SIZES, VIEW_MODES, cardTitleColumn, cardViewEnabled, viewModeOf } from '../../lib/cardView'
@@ -438,8 +439,8 @@ export default function WidgetsPanel({
                   widgetNeedsData(widget.type) && {
                     key: 'behaviour',
                     label: 'Behaviour',
-                    badge: Boolean(widget.ignoreFilters) || widget.allowExport === false,
-                    hint: 'Page filters and downloads',
+                    badge: Boolean(widget.ignoreFilters) || widget.allowExport === false || skippedControls(widget).length > 0,
+                    hint: 'Which page filters narrow it (the date filter or any other), and downloads',
                   },
                   {
                     key: 'visibility',
@@ -681,6 +682,7 @@ export default function WidgetsPanel({
                   onChange={(v) => set({ ignoreFilters: v })}
                   label="Ignore page filters & buttons (always show the full, unfiltered figure)"
                 />
+                <ControlReachEditor widget={widget} pageControls={pageControls} set={set} />
                 <Toggle
                   checked={widget.allowExport !== false}
                   onChange={(v) => set({ allowExport: v })}
@@ -3732,6 +3734,64 @@ function TableEditor({ widget, cols, set }) {
         </p>
       </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Which of the page's controls narrow this widget -- one by one, date
+ * filters first. Unticked means "as if it were not set, for this widget
+ * only". See lib/controlReach.js.
+ */
+function ControlReachEditor({ widget, pageControls, set }) {
+  const controls = narrowingControls(pageControls)
+  if (controls.length === 0) return null
+  const dates = controls.filter(isDateControl)
+  const allOff = widget.ignoreFilters === true
+  const apply = (control, on) => {
+    const next = toggleSkip(widget, control.id, on)
+    set({ skipControls: next.length ? next : null })
+  }
+  return (
+    <div className={`mt-1 rounded-lg border border-slate-100 bg-slate-50/60 p-2 ${allOff ? 'opacity-50' : ''}`}>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <p className="text-[11px] font-medium text-slate-600">Page controls that narrow this widget</p>
+        {dates.length > 0 && !allOff && (
+          <button
+            type="button"
+            onClick={() => {
+              const anyOn = dates.some((c) => controlApplies(widget, c))
+              let next = Array.isArray(widget.skipControls) ? widget.skipControls : []
+              for (const c of dates) next = toggleSkip({ skipControls: next }, c.id, !anyOn)
+              set({ skipControls: next.length ? next : null })
+            }}
+            className="ml-auto text-[10px] font-medium text-indigo-600 hover:underline"
+          >
+            {dates.some((c) => controlApplies(widget, c)) ? 'Ignore every date filter' : 'Follow the date filters again'}
+          </button>
+        )}
+      </div>
+      <div className="grid gap-0.5 sm:grid-cols-2">
+        {controls.map((c) => (
+          <label key={c.id} className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[11px] text-slate-600 hover:bg-white">
+            <input
+              type="checkbox"
+              disabled={allOff}
+              checked={!allOff && controlApplies(widget, c)}
+              onChange={(e) => apply(c, e.target.checked)}
+            />
+            <span className="truncate">{c.label || c.column || 'Control'}</span>
+            <span className={`shrink-0 rounded px-1 text-[9px] ${isDateControl(c) ? 'bg-sky-50 text-sky-700' : 'text-slate-400'}`}>
+              {isDateControl(c) ? 'date' : c.kind === 'button' ? 'button' : c.kind}
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-1 text-[10px] text-slate-400">
+        {allOff
+          ? 'This widget ignores every page control — switch that off above to choose one by one.'
+          : 'Unticked: that control is not applied to this widget only — every other widget still follows it. A note on the card says so while it is set.'}
+      </p>
     </div>
   )
 }

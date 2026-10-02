@@ -1,7 +1,7 @@
 import { aggregate, bucketConditions, groupKey, isBlank, normalizeKey } from './dataUtils.js'
 import { DEFAULT_DETAILS } from './flowDetails.js'
 import { matchesConditions } from './filterEngine.js'
-import { DEFAULT_BLEND, blendIsReady, blendRows, blendedHeaders } from './blend.js'
+import { DEFAULT_BLEND, blendIsReady, blendedHeaders, joinUnderPageFilters } from './blend.js'
 import { STAGE_PALETTE } from './config.js'
 
 // ---------------------------------------------------------------------
@@ -845,6 +845,10 @@ export function buildFlow({
   widget,
   tree,
   rowsByTab,
+  // The tabs before the page's filters, for a blend that looks up from all
+  // of a tab's rows -- see joinUnderPageFilters in lib/blend.js. Absent, the
+  // filtered map stands in for it, which is what a flow always did.
+  lookupRowsByTab = null,
   headersByTab,
   dateOrder = 'DMY',
   expanded = new Set(),
@@ -868,8 +872,9 @@ export function buildFlow({
   // and measures all see the joined row, so a blended column is not a
   // special case anywhere below this line.
   const all = blended
-    ? blendRows(
+    ? joinUnderPageFilters(
         rowsByTab?.[rootTab] || [],
+        (lookupRowsByTab || rowsByTab)?.[blend.ref] || [],
         rowsByTab?.[blend.ref] || [],
         blend,
         headersByTab?.[blend.ref] || [],
@@ -979,7 +984,7 @@ export function buildFlow({
  * measure, separate levels, separate budget. They share the canvas and the
  * set of open branches, and nothing else.
  */
-export function buildFlowTrees({ widget, rowsByTab, headersByTab, dateOrder, expanded, collapsed, autoExpand, levelOverrides }) {
+export function buildFlowTrees({ widget, rowsByTab, lookupRowsByTab = null, headersByTab, dateOrder, expanded, collapsed, autoExpand, levelOverrides }) {
   const trees = flowTrees(widget)
 
   const built = trees.map((tree, i) =>
@@ -987,6 +992,7 @@ export function buildFlowTrees({ widget, rowsByTab, headersByTab, dateOrder, exp
       widget,
       tree,
       rowsByTab,
+      lookupRowsByTab,
       headersByTab,
       dateOrder,
       expanded,

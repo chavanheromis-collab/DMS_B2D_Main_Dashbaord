@@ -403,3 +403,78 @@ export function describeBlend(blend, labelFor) {
     blend.type === 'inner' ? 'matching only' : blend.type === 'expand' ? 'expanded by' : 'enriched with'
   return `${verb} ${rightLabel} on ${blend.leftKey} = ${blend.rightKey}`
 }
+
+// ---------------------------------------------------------------------
+// What the PAGE's filters do to the tab a widget joins in
+// ---------------------------------------------------------------------
+// A page control written on the joined tab -- "Coming Today" on Customers
+// -- used to narrow that tab before the join. For a lookup that is almost
+// never what anybody means: the widget's own rows are still there, their
+// matches have been filtered away, and every blended column goes blank the
+// moment a button is pressed. Worse, a control set to reach "every tab with
+// that column" lands on BOTH tabs, each judged by its own copy of the
+// column, and the two disagree row by row.
+//
+// So each blend says what the page's filters (controls, buttons, clicks on
+// charts, search) do to its joined tab:
+//
+//   lookup   Look up from ALL its rows. The page narrows the widget's own
+//            rows; their details are always found. The default for a
+//            left join and an expand -- a lookup is a lookup.
+//
+//   require  Keep only the widget's rows whose match passes the page's
+//            filters -- "the Final leads whose CUSTOMER says Coming
+//            Today". The default for an inner join, which is exactly what
+//            an inner join against the narrowed tab always did.
+//
+//   narrow   Join against the narrowed tab and keep every row, blank where
+//            the match was filtered away. The old behaviour of a left join,
+//            kept for anybody who relied on it.
+//
+// The widget's OWN conditions on the joined tab (applied before the join)
+// and the reader's row access apply in every mode -- they are what the
+// widget is and what the reader may see, not page filtering.
+
+export const BLEND_PAGE_FILTERS = [
+  {
+    value: 'lookup',
+    label: 'Look up from all its rows',
+    hint: 'Page filters narrow this widget’s own rows; their matches are always found, so blended columns never go blank because of a filter.',
+  },
+  {
+    value: 'require',
+    label: 'Only rows whose match passes the page filters',
+    hint: 'A page filter on the joined tab decides which rows stay — e.g. the leads whose CUSTOMER record says “Coming Today”.',
+  },
+  {
+    value: 'narrow',
+    label: 'Join against the filtered tab (blank when filtered out)',
+    hint: 'The older behaviour: a filtered-away match leaves that row’s blended columns blank.',
+  },
+]
+
+/** The mode in force: the one chosen, or the natural one for the join type. */
+export function blendFilterMode(blend) {
+  if (BLEND_PAGE_FILTERS.some((m) => m.value === blend?.pageFilters)) return blend.pageFilters
+  return blend?.type === 'inner' ? 'require' : 'lookup'
+}
+
+/**
+ * The join, with the page's filters treated as the blend says.
+ *
+ * `rightAll` is the joined tab before the page's filters (after the reader's
+ * row access and the widget's own before-join conditions); `rightFiltered`
+ * is the same tab after them.
+ */
+export function joinUnderPageFilters(left, rightAll, rightFiltered, blend, rightHeaders = [], dateOrder = 'DMY') {
+  const mode = blendFilterMode(blend)
+  if (mode === 'narrow') return blendRows(left, rightFiltered, blend, rightHeaders, dateOrder)
+  if (mode === 'require') {
+    // A row stays only if it has a match among the filtered rows -- which is
+    // what an inner join against them is. An expand already drops unmatched
+    // rows, so it keeps its own type.
+    const type = blend.type === 'expand' ? 'expand' : 'inner'
+    return blendRows(left, rightFiltered, { ...blend, type }, rightHeaders, dateOrder)
+  }
+  return blendRows(left, rightAll, blend, rightHeaders, dateOrder)
+}

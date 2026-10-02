@@ -193,6 +193,9 @@ export default function FlowWidget({
     const built = buildFlowTrees({
       widget,
       rowsByTab: source,
+      // Every tab before the page's filters, for blends that look up from
+      // all of a tab's rows -- the default. See joinUnderPageFilters.
+      lookupRowsByTab: rawRowsByTab,
       headersByTab,
       dateOrder,
       expanded,
@@ -207,7 +210,7 @@ export default function FlowWidget({
       for (const node of flattenFlow(one.root)) node.treeId = one.tree.id
     }
     return built
-  }, [widget, source, headersByTab, dateOrder, expanded, collapsed, autoExpand, levelOverrides])
+  }, [widget, source, rawRowsByTab, headersByTab, dateOrder, expanded, collapsed, autoExpand, levelOverrides])
 
   const keyFor = useCallback(
     (node) => (forest.multi ? `${node.treeId}::${node.path}` : node.path),

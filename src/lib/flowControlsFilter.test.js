@@ -239,7 +239,7 @@ test('the Flow widget is handed its own controls, narrowed per tab, not the raw 
   // every render of the page re-filtered every tab and rebuilt the flow.
   // Pipelines go through the same step: their controls used to do nothing.
   assert.ok(dash.includes("if ((w.type !== 'pipeline' && w.type !== 'flow') || !(w.controls || []).length) continue"))
-  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts)'))
+  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.rows || mine, w.controls, controlValues[w.id], opts)'))
   assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.raw || rawRowsByLabel, w.controls, controlValues[w.id], opts)'))
   // Scoped to the widget's own tab and headers, and falling back to the
   // plain maps when it has no controls at all.

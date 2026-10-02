@@ -8,6 +8,8 @@ import {
   blendIsReady,
   blendedColumnName,
   sidedColumn,
+  BLEND_PAGE_FILTERS,
+  blendFilterMode,
 } from '../../lib/blend'
 import { refTab } from '../../lib/refs'
 import { OperatorValue } from './ConditionBuilder.jsx'
@@ -150,6 +152,20 @@ export default function BlendEditor({ widget, set }) {
 
           <p className="text-[10px] text-slate-500">
             {BLEND_TYPES.find((t) => t.value === (blend.type || 'left'))?.hint}
+          </p>
+
+          {/* What the PAGE's filters do to the joined tab. Unset follows the
+              join type, so every saved blend keeps a sensible answer. See
+              joinUnderPageFilters in lib/blend.js. */}
+          <Field label="When the page’s filters or buttons narrow the joined tab">
+            <Select
+              value={blendFilterMode(blend)}
+              onChange={(v) => setBlend({ pageFilters: v })}
+              options={BLEND_PAGE_FILTERS}
+            />
+          </Field>
+          <p className="-mt-1 text-[10px] text-slate-500">
+            {BLEND_PAGE_FILTERS.find((m) => m.value === blendFilterMode(blend))?.hint}
           </p>
 
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3">

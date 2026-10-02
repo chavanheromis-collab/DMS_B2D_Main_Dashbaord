@@ -439,6 +439,6 @@ test('nothing routes a widget-level blend into a flow', () => {
   )
   // The page's map, or that map narrowed by the widget's OWN rule -- never
   // a blended one.
-  assert.match(dash, /rowsByTab=\{ruledTabs\?\.rows \|\| rowsByLabel\}/)
+  assert.match(dash, /rowsByTab=\{ruledTabs\?\.rows \|\| rowsByLabelFor\(widget\)\}/)
   assert.equal(/blendedTabs/.test(dash), false)
 })

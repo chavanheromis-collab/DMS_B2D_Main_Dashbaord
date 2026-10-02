@@ -207,7 +207,7 @@ test('the source tab is stored under `tab`, so refs are rewritten for free', () 
   // before the widgets see it. Named anything else, this one lookup would
   // silently fail on a page with two sources.
   assert.ok(lib.includes("tab: ''"))
-  assert.ok(dashboard.includes('columnChoices={buildChoices(widget, rowsByLabel)}'))
+  assert.ok(dashboard.includes('columnChoices={buildChoices(widget, rowsByLabelFor(widget))}'))
 })
 
 test('the lists are built where every tab is, not inside the table', () => {

@@ -245,22 +245,22 @@ const read = (p) =>
 
 test('a blend narrows its second tab before the join, filtered and unfiltered alike', () => {
   const dash = read('pages/Dashboard.jsx')
-  assert.ok(dash.includes("const right = narrowRows(filteredByRef[w.blend.ref] || [], before, match, dateOrder)"))
+  assert.ok(dash.includes("const right = narrowRows(filtered[w.blend.ref] || [], before, match, dateOrder)"))
   assert.ok(dash.includes("narrowRows(scopedByRef[w.blend.ref]?.rows || [], before, match, dateOrder)"))
 })
 
 test('KPI, pipeline and flow are handed the map their rule has narrowed', () => {
   const dash = read('pages/Dashboard.jsx')
-  assert.ok(dash.includes('applyRowConditionsByTab(rowsByLabel, w, headersByLabel, dateOrder)'))
+  assert.ok(dash.includes('applyRowConditionsByTab(mine, w, headersByLabel, dateOrder)'))
   // KPI takes the ruled map; pipeline and flow take it with their own
   // controls applied on top -- see `controlledTabsByWidget`.
-  assert.ok(dash.includes('rowsByTab={ruledTabs?.rows || rowsByLabel}'), 'KPI')
+  assert.ok(dash.includes('rowsByTab={ruledTabs?.rows || rowsByLabelFor(widget)}'), 'KPI')
   assert.equal(
-    (dash.match(/rowsByTab=\{controlledTabs\?\.rows \|\| ruledTabs\?\.rows \|\| rowsByLabel\}/g) || []).length,
+    (dash.match(/rowsByTab=\{controlledTabs\?\.rows \|\| ruledTabs\?\.rows \|\| rowsByLabelFor\(widget\)\}/g) || []).length,
     2,
     'pipeline and flow'
   )
-  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.rows || rowsByLabel, w.controls, controlValues[w.id], opts)'))
+  assert.ok(dash.includes('applyWidgetControlsByTab(ruled?.rows || mine, w.controls, controlValues[w.id], opts)'))
 })
 
 test('the editor offers the choice per condition, and only where it matters', () => {
