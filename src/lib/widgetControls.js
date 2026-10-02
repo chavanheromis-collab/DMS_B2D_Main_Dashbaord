@@ -20,7 +20,7 @@ import { filterFitsTab, matchesConditions } from './filterEngine.js'
 export const CONTROL_KINDS = [
   { value: 'select', label: 'Dropdown', hint: 'One value from the column.', needsColumn: true },
   { value: 'multi', label: 'Chips (multi-choice)', hint: 'Any number of values.', needsColumn: true },
-  { value: 'search', label: 'Search box', hint: 'Free text across one column.', needsColumn: true },
+  { value: 'search', label: 'Search box', hint: 'Free text across one column, or across every column.', needsColumn: true },
   { value: 'button', label: 'Condition button', hint: 'A saved set of conditions, toggled on and off.' },
   { value: 'range', label: 'Slider — number range', hint: 'Two handles. Bounds read from the data.', needsColumn: true },
   { value: 'threshold', label: 'Slider — single threshold', hint: 'One handle: at least / at most.', needsColumn: true },
@@ -29,6 +29,48 @@ export const CONTROL_KINDS = [
   { value: 'date', label: 'Date range', hint: 'Two date boxes.', needsColumn: true },
   { value: 'topn', label: 'Slider — top N rows', hint: 'Keeps the first N rows after everything else.' },
 ]
+
+/**
+ * A search box's column when it looks everywhere: every column the row
+ * has, the blended ones and the calculated ones included. A value no sheet
+ * header can be, so it never collides with a real column.
+ */
+export const ANY_COLUMN = '*'
+
+/** "Any column", or the column's own name -- for labels and lists. */
+export function searchColumnLabel(column) {
+  return column === ANY_COLUMN ? 'Any column' : column || ''
+}
+
+/** The columns a search box offers: anywhere first, then the tab's own. */
+export function searchColumnOptions(cols = []) {
+  return [{ value: ANY_COLUMN, label: 'Any column (search everything)' }, ...(cols || [])]
+}
+
+/**
+ * Does a row match a search?
+ *
+ * Over ONE column it is what it always was: the text, anywhere in that
+ * cell. Over ANY column the text is taken a word at a time and every word
+ * has to turn up somewhere in the row -- "ravi pune" finds Ravi's row in
+ * Pune even though the two words sit in different columns, which a single
+ * phrase never could. Internal bookkeeping fields (`__row` and the like)
+ * are not searched: nobody typed them, and a match on one is inexplicable.
+ */
+export function rowMatchesSearch(row, column, query) {
+  const q = String(query ?? '').trim().toLowerCase()
+  if (!q) return true
+  if (column !== ANY_COLUMN) return String(row?.[column] ?? '').toLowerCase().includes(q)
+  const cells = []
+  for (const [key, value] of Object.entries(row || {})) {
+    if (key.startsWith('__') || value === null || value === undefined || typeof value === 'object') continue
+    cells.push(String(value).toLowerCase())
+  }
+  // Joined with a character no cell holds, so a word cannot match across
+  // the seam between two cells.
+  const haystack = cells.join('\u0001')
+  return q.split(/\s+/).every((word) => haystack.includes(word))
+}
 
 export function controlMeta(kind) {
   return CONTROL_KINDS.find((k) => k.value === kind) || CONTROL_KINDS[0]
@@ -203,10 +245,8 @@ function applyOne(rows, control, value, dateOrder) {
       return rows.filter((row) => wanted.has(shown(row)))
     }
 
-    case 'search': {
-      const q = String(value).trim().toLowerCase()
-      return rows.filter((row) => String(row[column] ?? '').toLowerCase().includes(q))
-    }
+    case 'search':
+      return rows.filter((row) => rowMatchesSearch(row, column, value))
 
     case 'range':
     case 'stepper': {

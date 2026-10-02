@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { widgetSubset } from '../../lib/crossFilter'
 import { Minus, MousePointerClick, TrendingDown, TrendingUp } from 'lucide-react'
 import { aggregate, formatNumber } from '../../lib/dataUtils'
 import { aggNeedsColumn } from '../../lib/config'
@@ -65,16 +66,14 @@ function deriveCrossFilter(widget) {
   // priority. Each condition already carries its own tab, so a conversion
   // KPI's primary + secondary conditions combine into one filter that
   // narrows both tabs on the dashboard at once.
-  const own = [...(widget.conditions || []), ...(widget.secondaryConditions || [])].filter((c) => c.column)
-  if (own.length > 0) {
-    // Two independent AND/OR settings (primary vs secondary) don't collapse
-    // into one flag cleanly, so once both sides have conditions the whole
-    // set defaults to AND -- the common case ("this stage AND financed") --
-    // rather than silently picking one side's setting for both.
-    const singleSide = !widget.conditions?.length || !widget.secondaryConditions?.length
-    const match = singleSide ? widget.conditionsMatch || widget.secondaryConditionsMatch || 'all' : 'all'
-    return { match, conditions: own }
-  }
+  //
+  // ...and so is the Conditions tab every widget has (`rowConditions`),
+  // which is where a card like "Petrol in (ℓ)" -- a SUM of fuel needed,
+  // over the rows whose type is PETROL -- says which rows it is. It was not
+  // read, so such a card had nothing to filter by and could not be clicked.
+  // Each set keeps its own any/all; see widgetSubset.
+  const own = widgetSubset(widget)
+  if (own) return own
 
   const custom = widget.crossFilter
   if (custom?.conditions?.length) {
@@ -290,6 +289,7 @@ export default function KpiWidget({
       tab: widget.tab,
       match: crossFilter.match,
       conditions: crossFilter.conditions,
+      ...(crossFilter.groups ? { groups: crossFilter.groups } : null),
       icon: widget.icon || '📊',
       label: widget.title,
     })

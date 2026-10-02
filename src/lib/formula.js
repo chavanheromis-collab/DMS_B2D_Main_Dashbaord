@@ -111,7 +111,7 @@ const BINARY = [
  * wrong with it. Never throws: a mistyped formula is an ordinary thing for
  * somebody to do, not an exception.
  */
-export function parseFormula(text) {
+export function parseFormula(text, extraFunctions = null) {
   if (isBlank(text)) return { error: 'Empty formula' }
 
   const lexed = tokenize(text)
@@ -198,8 +198,11 @@ export function parseFormula(text) {
             break
           }
         }
-        if (!FUNCTIONS[upper]) fail(`There is no function called ${upper}()`)
-        const arity = FUNCTIONS[upper].arity
+        // A caller can lend more functions -- live text adds the ones that
+        // measure a whole set of rows (COUNT, SUMIF…). See lib/liveText.js.
+        const known = extraFunctions?.[upper] || FUNCTIONS[upper]
+        if (!known) fail(`There is no function called ${upper}()`)
+        const arity = known.arity
         if (args.length < arity[0] || (arity[1] !== Infinity && args.length > arity[1])) {
           fail(`${upper}() takes ${describeArity(arity)}, not ${args.length}`)
         }

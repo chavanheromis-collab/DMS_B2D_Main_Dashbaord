@@ -105,6 +105,7 @@ import BlendEditor from './BlendEditor.jsx'
 import FlowEditor, { FlowBlendEditor, flowIsBlended } from './FlowEditor.jsx'
 import { makeWidget } from '../../lib/newWidget'
 import StyleEditor from './StyleEditor.jsx'
+import LiveTextField from '../../components/LiveTextField.jsx'
 import WidgetControlsEditor from './WidgetControlsEditor.jsx'
 import { ComboEditor, HeatmapEditor, ScatterEditor, StackedEditor } from './ComparisonEditors.jsx'
 import { BulletEditor, MoversEditor, StatGridEditor, WaffleEditor } from './MetricEditors.jsx'
@@ -315,7 +316,14 @@ export default function WidgetsPanel({
                 <span className="text-lg">{typeMeta?.icon}</span>
 
                 {open ? (
-                  <TextInput value={widget.title} onChange={(v) => set({ title: v })} className="max-w-[240px] flex-1" placeholder="Widget title" />
+                  // A title can carry live numbers -- "Pending ({COUNT()})".
+                  <LiveTextField
+                    value={widget.title}
+                    onChange={(v) => set({ title: v })}
+                    columns={cols}
+                    className="max-w-[320px] flex-1"
+                    placeholder="Widget title"
+                  />
                 ) : (
                   // Collapsed rows are a summary, not a form: the whole row
                   // is the button that opens it.

@@ -602,25 +602,48 @@ function applyKeyCrossFilter(rows, cf, tab) {
   return rows.filter((row) => wanted.has(normalizeKey(row[column])))
 }
 
+/** A cross-filter condition that can be tested against THIS tab's rows. */
+const crossCondFor = (tab) => (c) =>
+  c && !c.disabled && c.tab === tab && (c.column || isFormulaCondition(c) || isFilterCondition(c))
+
 function applyCrossFilter(rows, cf, tab, dateOrder) {
-  if (cf.kind === 'keys') {
+  // A filter that does not say what it is is read from what it carries --
+  // ten widgets sent their conditions without `kind: 'conditions'`, and
+  // fell through to the single-value branch below, which found no column
+  // and changed nothing. See lib/crossFilter.js, which fixes them on the
+  // way in; this is the same rule here, so no widget can slip past it.
+  const kind = cf.kind || (Array.isArray(cf.keys) ? 'keys' : Array.isArray(cf.conditions) ? 'conditions' : 'value')
+
+  if (kind === 'keys') {
     const narrowed = applyKeyCrossFilter(rows, cf, tab)
     // A key filter may ALSO carry conditions -- a flow branch below a tab
     // hop is "these vehicles' rows" AND "the ones that are a PDI". The keys
     // carry it to every tab; the conditions sharpen it on the tab they were
     // written against, and say nothing about the others.
-    const conds = (cf.conditions || []).filter((c) => c.tab === tab && c.column)
+    const conds = (cf.conditions || []).filter(crossCondFor(tab))
     if (conds.length === 0) return narrowed
     return narrowed.filter((row) => matchesConditions(row, conds, cf.match || 'all', dateOrder))
   }
 
-  if (cf.kind === 'conditions') {
+  if (kind === 'conditions') {
+    // Several sets, each with its own any/all, that a row must ALL pass --
+    // a card counting "type is PETROL" in one place and "status is any of
+    // Approved, Paid" in another. See widgetSubset in lib/crossFilter.js.
+    if (Array.isArray(cf.groups) && cf.groups.length > 0) {
+      const groups = cf.groups
+        .map((g) => ({ match: g?.match === 'any' ? 'any' : 'all', conds: (g?.conditions || []).filter(crossCondFor(tab)) }))
+        .filter((g) => g.conds.length > 0)
+      if (groups.length === 0) return rows
+      return rows.filter((row) => groups.every((g) => matchesConditions(row, g.conds, g.match, dateOrder)))
+    }
     // Conditions each carry their own tab (exactly like buttons), so a
     // single cross-filter can legitimately span more than one tab -- e.g. a
     // conversion KPI drilling into both its primary and secondary tab at
     // once. A condition set with nothing to say about THIS tab leaves its
-    // rows untouched rather than emptying them.
-    const conds = (cf.conditions || []).filter((c) => c.tab === tab && c.column)
+    // rows untouched rather than emptying them. A named filter or a formula
+    // counts as a condition here too: it is one everywhere else, and
+    // dropping it left a card clicked on to filter by nothing.
+    const conds = (cf.conditions || []).filter(crossCondFor(tab))
     if (conds.length === 0) return rows
     return rows.filter((row) => matchesConditions(row, conds, cf.match || 'all', dateOrder))
   }

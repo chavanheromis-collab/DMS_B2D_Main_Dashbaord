@@ -179,13 +179,19 @@ test('the entrance appears whole, not in pieces', () => {
 
 test('the splash paints nothing until it knows what to paint', () => {
   const splash = read('components/SplashScreen.jsx')
-  assert.ok(splash.includes('entranceIsSettled(entrance) || waited'), 'it draws before the read has landed')
+  // The decision lives in lib/entranceReady.js (tested there); the splash
+  // asks it, with the read's state and its own waits.
+  assert.ok(splash.includes('const settled = entranceIsSettled(entrance)'), 'it draws before the read has landed')
+  assert.ok(splash.includes('entranceStage({ known, settled, waited, imagesIn: logoIn.ready && mainIn.ready, imageWaited })'))
   // The GROUND as soon as there is one -- which on any visit after the
-  // first is the first frame, because the browser remembers it.
-  assert.ok(splash.includes('opacity: known ? 1 : 0'), 'a first visit paints a guessed theme')
+  // first is the first frame, because the browser remembers it -- and
+  // always once it is ready, never an invisible pane over the app.
+  assert.ok(splash.includes('opacity: visible ? 1 : 0'), 'a first visit paints a guessed theme')
   // And the clock starts when it is on screen: a splash that spent half its
   // life invisible would be gone before it was read.
-  assert.ok(splash.includes('if (!ready) return undefined'), 'the timer runs while it is hidden')
+  assert.ok(splash.includes('const timer = ready ? window.setTimeout(finish, duration) : null'), 'the timer runs while it is hidden')
+  // ...but it can be clicked past the moment anything is on screen.
+  assert.ok(splash.includes('if (!visible) return undefined'))
 })
 
 test('nothing animates while nobody can see it', () => {

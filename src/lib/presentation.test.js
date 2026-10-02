@@ -390,7 +390,10 @@ test('the entrance draws the size it was given, at the size it asked for', () =>
   const splash = fs.readFileSync(path.join(ROOT, 'src/components/SplashScreen.jsx'), 'utf8')
   assert.ok(splash.includes('const box = logoBox(entrance)'), 'the setting never reaches the entrance')
   assert.ok(splash.includes('useImageFallback(entrance?.logoUrl, box.request)'), 'a big logo is fetched small')
-  assert.ok(splash.includes('style={{ maxHeight: box.height, maxWidth: box.maxWidth }}'), 'the box is not applied')
+  assert.ok(
+    splash.includes('style={{ maxHeight: box.height, maxWidth: logoMaxWidth(box, viewportWidth), ...(logoSize || {}) }}'),
+    'the box is not applied'
+  )
   assert.ok(!splash.includes('max-h-24'), 'the old fixed height is still there')
   // The built-in mark follows it too, or an admin who sized the entrance
   // for their own logo would find the stock one ignoring them.
@@ -472,7 +475,10 @@ test('the hint has its own row, so nothing can grow into it', () => {
 
   // The column takes what is left, rather than being centred in the whole
   // screen and overlapping what is below it.
-  assert.ok(splash.includes('relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto'))
+  assert.ok(splash.includes('relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto'))
+  // Centred by its own auto margins, so content taller than the screen
+  // scrolls from its top instead of losing it.
+  assert.ok(splash.includes('className="my-auto flex w-full flex-col items-center"'))
   // And an entrance that genuinely will not fit scrolls, rather than
   // hiding the announcements it could not draw.
   assert.ok(splash.includes('overflow-y-auto'))

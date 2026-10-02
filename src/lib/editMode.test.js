@@ -368,7 +368,7 @@ test('in edit mode the widget itself is the way in', () => {
   assert.ok(dashboard.includes('{editing && isAdmin && ('))
   assert.ok(dashboard.includes('group/widget relative'), 'the whole card is the hover target')
   assert.ok(dashboard.includes('group-hover/widget:opacity-100'))
-  assert.ok(dashboard.includes("title={`Edit ${widget.title || 'this widget'}`}"))
+  assert.ok(dashboard.includes("title={`Edit ${liveWidget.title || 'this widget'}`}"))
 })
 
 test('the live preview is LIVE -- the highlight takes no clicks', () => {
@@ -380,7 +380,7 @@ test('the live preview is LIVE -- the highlight takes no clicks', () => {
   assert.ok(!dashboard.includes('absolute inset-0 z-10 flex items-start justify-end'), 'the blanket button is gone')
 
   // And the thing that DOES take the click is a corner pill, not the card.
-  const at = dashboard.indexOf("title={`Edit ${widget.title || 'this widget'}`}")
+  const at = dashboard.indexOf("title={`Edit ${liveWidget.title || 'this widget'}`}")
   assert.ok(at > 0)
   assert.ok(dashboard.slice(at, at + 200).includes('absolute right-2 top-2 z-20'))
 })

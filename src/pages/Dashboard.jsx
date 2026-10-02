@@ -47,6 +47,8 @@ import { useStableList } from '../hooks/useStableList'
 import { useUsageTracker } from '../hooks/useUsageTracker'
 import { rememberPage } from '../lib/lastPage'
 import { skipKey, skipNote, withoutControls } from '../lib/controlReach'
+import { isSameSelection, normalizeCrossFilter } from '../lib/crossFilter'
+import { hasLiveText, liveTabOf, renderLiveText, withLiveLabels } from '../lib/liveText'
 import { READ_ONLY_MESSAGE, describeGrants, readViewAs, viewingAs, writeViewAs } from '../lib/viewAs'
 import { cleanRules, rowAccessDocId } from '../lib/rowAccess'
 import { ViewAsBanner, ViewAsButton } from '../components/ViewAsBar.jsx'
@@ -1062,6 +1064,8 @@ export default function Dashboard() {
   const controlledCache = useRef(new WeakMap())
   const ownControlsCache = useRef(new WeakMap())
   const ownControlsRawCache = useRef(new WeakMap())
+  // Each widget's worked-out title -- see `liveWidget`.
+  const liveTitles = useRef(new Map())
 
   const beforeJoinByWidget = useMemo(() => {
     const out = {}
@@ -1218,7 +1222,9 @@ export default function Dashboard() {
     const blend = widget.blend
     const isBlendedColumn = (column) => column && !nativeHeaders.includes(column)
 
-    return (cf) => {
+    return (raw) => {
+      // Said what it is before anything reads `kind` -- see lib/crossFilter.js.
+      const cf = normalizeCrossFilter(raw)
       const touchesBlended =
         cf.kind === 'conditions'
           ? (cf.conditions || []).some((c) => isBlendedColumn(c.column))
@@ -1271,23 +1277,30 @@ export default function Dashboard() {
    * `null` removes it, which is what leaving the page or switching the
    * option off has to do.
    */
-  const setCrossFilter = useCallback((id, cf) => {
+  const setCrossFilter = useCallback((id, raw) => {
+    const cf = normalizeCrossFilter(raw)
     setCrossFilters((current) => {
       const rest = current.filter((c) => c.id !== id)
       return cf ? [...rest, cf] : rest
     })
   }, [])
 
-  function toggleCrossFilter(cf) {
+  function toggleCrossFilter(raw) {
+    // Every click, from every widget, made complete on the way in: its kind
+    // stated and every condition naming a tab. Ten widgets sent conditions
+    // without saying so, and the page ignored them. See lib/crossFilter.js.
+    const cf = normalizeCrossFilter(raw)
     setCrossFilters((current) => {
       const existing = current.find((c) => c.id === cf.id)
       // Same id AND same selection means "clicking the thing that is already
       // on", which clears it. A different selection under the same id -- one
-      // flow, a different branch -- replaces instead, so a tree drill moves
-      // rather than stacking two contradictory filters on the page. Callers
-      // that carry no `value` (a pipeline stage, a trend bucket) compare
-      // undefined to undefined and toggle exactly as they always have.
-      if (existing && existing.value === cf.value) {
+      // flow, a different branch, another cell of the same pivot -- replaces
+      // instead, so a drill moves rather than stacking two contradictory
+      // filters on the page. The selection is what the filter SELECTS, not
+      // just its `value`: a pivot cell, a heat-map square or a chart's bin
+      // carries no value, and comparing values alone read every cell as the
+      // same one, so clicking a second cell switched the filter off.
+      if (existing && isSameSelection(existing, cf)) {
         return current.filter((c) => c.id !== cf.id)
       }
       return [...current.filter((c) => c.id !== cf.id), cf]
@@ -2171,13 +2184,31 @@ export default function Dashboard() {
     [view.controls, arranging, rowsByLabel, filters, effectiveValues, effectiveButtonIds, dateOrder]
   )
 
+  // ...with any live numbers in their labels worked out -- "Pending (42)",
+  // "Branch · Pune". Not while arranging: the bar is edited in place then,
+  // and what is edited has to be the formula, not its answer. The same
+  // array back when no label is live. See lib/liveText.js.
+  const liveControls = useMemo(
+    () =>
+      arranging
+        ? shownControls
+        : withLiveLabels(shownControls, {
+            rowsFor: (c) => rowsByLabel[liveTabOf(c)] || [],
+            allRowsFor: (c) => rawRowsByLabel[liveTabOf(c)] || [],
+            valueFor: (c) => (c.kind === 'button' ? effectiveButtonIds.includes(c.id) : effectiveValues[c.id]),
+            rowsByTab: rowsByLabel,
+            dateOrder,
+          }),
+    [shownControls, arranging, rowsByLabel, rawRowsByLabel, effectiveValues, effectiveButtonIds, dateOrder]
+  )
+
   // Drawn on the page and again in the editor's preview, so it is a
   // variable rather than two copies: two copies drift, and the preview
   // stops being a preview of anything.
   const controlBar =
     canView && !error && allowedWidgets.length > 0 ? (
             <ControlBar
-            controls={shownControls}
+            controls={liveControls}
             values={filterValues}
             onChange={(id, value) => setFilterValues((v) => ({ ...v, [id]: value }))}
             activeButtonIds={activeButtonIds}
@@ -2644,7 +2675,15 @@ export default function Dashboard() {
                 // somewhere they can still be used. See FlowWidget.
                 const ownControls = (
                   <WidgetControls
-                    controls={myControls}
+                    // Labels with live numbers in them, measured over what
+                    // this widget has before its own controls narrow it.
+                    controls={withLiveLabels(myControls, {
+                      rowsFor: () => preControl,
+                      allRowsFor: () => unfilteredBase,
+                      valueFor: (c) => myValues?.[c.id],
+                      rowsByTab: rowsByLabel,
+                      dateOrder,
+                    })}
                     values={myValues}
                     rows={preControl}
                     dateOrder={dateOrder}
@@ -2660,8 +2699,27 @@ export default function Dashboard() {
                   />
                 )
 
+                // The title, with any live numbers in it worked out over the
+                // rows this widget is showing. Kept per widget, and handed
+                // back as the SAME object until the words actually change,
+                // so no widget redoes its work because its title was read.
+                const liveWidget = (() => {
+                  if (!hasLiveText(widget.title)) return widget
+                  const title = renderLiveText(widget.title, {
+                    rows,
+                    allRows: unfiltered,
+                    rowsByTab: rowsByLabel,
+                    dateOrder,
+                  })
+                  const hit = liveTitles.current.get(widget.id)
+                  if (hit && hit.widget === widget && hit.title === title) return hit.out
+                  const out = { ...widget, title, titleTemplate: widget.title }
+                  liveTitles.current.set(widget.id, { widget, title, out })
+                  return out
+                })()
+
                 const common = {
-                  widget,
+                  widget: liveWidget,
                   rows,
                   unfilteredRows: unfiltered,
                   tabError: tabData?.error,
@@ -2745,8 +2803,8 @@ export default function Dashboard() {
                           onClick={() => setOpenWidgets(descendWidget(widgets, insidePath, widget.id, { allowEmpty: isAdmin }))}
                           title={
                             hasChildren(widget)
-                              ? `Open the ${childWidgets(widget).length} widgets inside ${widget.title || 'this'}`
-                              : `Nothing inside ${widget.title || 'this'} yet — open it to add`
+                              ? `Open the ${childWidgets(widget).length} widgets inside ${liveWidget.title || 'this'}`
+                              : `Nothing inside ${liveWidget.title || 'this'} yet — open it to add`
                           }
                           className={`absolute bottom-2 right-2 z-20 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold shadow-sm backdrop-blur transition-colors ${
                             hasChildren(widget)
@@ -2774,7 +2832,7 @@ export default function Dashboard() {
                               setEditDraft(null)
                               setEditTarget({ kind: 'widget', id: widget.id })
                             }}
-                            title={`Edit ${widget.title || 'this widget'}`}
+                            title={`Edit ${liveWidget.title || 'this widget'}`}
                             className={`absolute right-2 top-2 z-20 rounded-lg bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow transition-opacity ${
                               editTarget?.id === widget.id
                                 ? 'opacity-100'
@@ -2828,7 +2886,7 @@ export default function Dashboard() {
                           onRename={isAdmin ? (next) => renameWidget(widget.id, next) : undefined}
                           onDuplicate={isAdmin ? () => duplicateWidget(widget.id) : undefined}
                           onDelete={isAdmin ? () => deleteWidget(widget.id) : undefined}
-                          title={widget.title}
+                          title={liveWidget.title}
                         />
                       )}
 
@@ -2848,7 +2906,7 @@ export default function Dashboard() {
                           builds a new one, so fixing the config clears the
                           error in the same render -- without it the card
                           stays stuck on the error it threw a minute ago. */}
-                      <ErrorBoundary label={widget.title || 'This widget'} resetKey={widget}>
+                      <ErrorBoundary label={liveWidget.title || 'This widget'} resetKey={widget}>
                         {/* This widget's own controls, above its card. Living
                             here rather than inside each widget is what lets
                             every type has them. */}
@@ -2950,7 +3008,7 @@ export default function Dashboard() {
                         {widget.type === 'scorecard' && <ScorecardWidget {...common} dateOrder={dateOrder} />}
                         {widget.type === 'pipeline' && (
                           <PipelineWidget
-                            widget={widget}
+                            widget={liveWidget}
                             rowsByTab={controlledTabs?.rows || ruledTabs?.rows || rowsByLabelFor(widget)}
                             rawRowsByTab={controlledTabs?.raw || ruledTabs?.raw || rawRowsByLabel}
                             crossFilters={crossFilters}
@@ -2966,7 +3024,7 @@ export default function Dashboard() {
                             // A flow joins at render time against the
                             // label-keyed maps below, so its target has to
                             // travel with them. See mapFlowBlendRefs.
-                            widget={mapFlowBlendRefs(widget, labelFor)}
+                            widget={mapFlowBlendRefs(liveWidget, labelFor)}
                             // The whole map of tabs, unblended, and THEN
                             // this widget's own controls -- a flow hops
                             // between tabs, so it cannot be handed one
@@ -2996,12 +3054,12 @@ export default function Dashboard() {
                         )}
                         {widget.type === 'filters' && (
                           <FilterPanelWidget
-                            widget={widget}
+                            widget={liveWidget}
                             // The same narrowed list the bar gets. A panel
                             // that still offered a control the bar had
                             // hidden would be two answers to one question,
                             // both on screen at once.
-                            controls={shownControls}
+                            controls={liveControls}
                             values={filterValues}
                             onChange={(id, value) => setFilterValues((v) => ({ ...v, [id]: value }))}
                             tabsData={dataByLabel}
@@ -3123,12 +3181,12 @@ export default function Dashboard() {
                         )}
 
                         {/* --- canvas furniture, which reads no rows ----- */}
-                        {widget.type === 'note' && <NoteWidget widget={widget} />}
-                        {widget.type === 'media' && <MediaWidget widget={widget} />}
-                        {widget.type === 'countdown' && <CountdownWidget widget={widget} />}
+                        {widget.type === 'note' && <NoteWidget widget={liveWidget} />}
+                        {widget.type === 'media' && <MediaWidget widget={liveWidget} />}
+                        {widget.type === 'countdown' && <CountdownWidget widget={liveWidget} />}
                         {widget.type === 'spin360' && (
                           <Spin360Widget
-                            widget={widget}
+                            widget={liveWidget}
                             // The list it walks, before its own selection
                             // narrows anything -- otherwise pressing Next
                             // filters the viewer down to the one vehicle it

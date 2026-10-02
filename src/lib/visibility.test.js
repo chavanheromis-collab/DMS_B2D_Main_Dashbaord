@@ -227,7 +227,10 @@ test('an admin can always see what they have hidden', () => {
 
 test('controls are narrowed the same way, from one list', () => {
   assert.match(DASH, /const shownControls = useMemo\(/)
-  assert.match(DASH, /controls=\{shownControls\}/)
+  // ...and handed over with any live numbers in their labels worked out,
+  // from that same list. See lib/liveText.js.
+  assert.match(DASH, /withLiveLabels\(shownControls,/)
+  assert.match(DASH, /controls=\{liveControls\}/)
   assert.equal(DASH.includes('controls={view.controls}'), false, 'the raw list must not still be handed over')
 })
 

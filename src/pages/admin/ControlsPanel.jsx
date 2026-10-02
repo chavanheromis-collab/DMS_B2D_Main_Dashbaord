@@ -53,6 +53,7 @@ import {
   optValue,
   useWorkspaceCtx,
 } from './ui.jsx'
+import LiveTextField from '../../components/LiveTextField.jsx'
 import { BUTTON_ACTIONS, actionMeta, actionProblem, buttonAction, holdsState } from '../../lib/buttonActions'
 import ConditionBuilder from './ConditionBuilder.jsx'
 import MultiValuePicker from '../../components/MultiValuePicker.jsx'
@@ -512,7 +513,14 @@ export default function ControlsPanel({
                 )}
 
                 {open ? (
-                  <TextInput value={control.label} onChange={(v) => set({ label: v })} className="w-48" placeholder="Label" />
+                  <LiveTextField
+                    value={control.label}
+                    onChange={(v) => set({ label: v })}
+                    columns={cols}
+                    kind={control.kind === 'button' ? 'button' : 'control'}
+                    className="w-72"
+                    placeholder="Label"
+                  />
                 ) : (
                   <button onClick={() => setOpenId(control.id)} className="min-w-0 flex-1 text-left">
                     <p className="truncate text-sm font-medium text-ink">{control.label || 'Untitled control'}</p>

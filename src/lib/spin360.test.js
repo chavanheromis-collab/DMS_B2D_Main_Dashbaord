@@ -882,7 +882,8 @@ test('the page SETS it rather than toggling it', () => {
   // value. A viewer re-announcing the vehicle it is already showing, after
   // a remount, would silently clear the filter it had just applied.
   const dash = read('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('const setCrossFilter = useCallback((id, cf) => {'))
+  assert.ok(dash.includes('const setCrossFilter = useCallback((id, raw) => {'))
+  assert.ok(dash.includes('const cf = normalizeCrossFilter(raw)'))
   assert.ok(dash.includes('return cf ? [...rest, cf] : rest'))
   assert.ok(dash.includes('onFilter={setCrossFilter}'))
 })

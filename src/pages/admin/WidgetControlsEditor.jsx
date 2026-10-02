@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { Plus, SlidersHorizontal, X } from 'lucide-react'
 import { NUMBER_FORMATS, PALETTE, uid } from '../../lib/config'
 import { DATE_BUCKETS, bucketNeeds } from '../../lib/dataUtils'
-import { CONTROL_KINDS, controlMeta, controlNeedsColumn } from '../../lib/widgetControls'
+import { ANY_COLUMN, CONTROL_KINDS, controlMeta, controlNeedsColumn, searchColumnOptions } from '../../lib/widgetControls'
 import { DEFAULT_REDUCER, OPTION_SORTS, SORT_REDUCERS, sortsByColumn } from '../../lib/groupSort'
 import { Btn, Field, Select, TextInput, useWorkspaceCtx } from './ui.jsx'
 import ConditionBuilder from './ConditionBuilder.jsx'
+import LiveTextField from '../../components/LiveTextField.jsx'
 
 /**
  * The controls attached to ONE widget: dropdowns, chips, buttons and the
@@ -48,6 +49,10 @@ export default function WidgetControlsEditor({ widget, cols, tabHeaders, set }) 
       Object.assign(base, { steps: '0, 25, 50, 75, 100' })
     } else if (adding === 'dateslider') {
       Object.assign(base, { maxDays: 365 })
+    } else if (adding === 'search') {
+      // Everywhere by default: the question a search box is nearly always
+      // asked is "is it anywhere in here", and one column can be picked after.
+      Object.assign(base, { label: 'Search', column: ANY_COLUMN })
     } else if (adding === 'topn') {
       Object.assign(base, { label: 'Show top', maxN: 50, column: '' })
     }
@@ -92,18 +97,23 @@ export default function WidgetControlsEditor({ widget, cols, tabHeaders, set }) 
                   {meta.label.replace(/^Slider — /, '⇔ ')}
                 </span>
 
-                <TextInput
+                <LiveTextField
                   value={control.label}
                   onChange={(v) => setControl({ label: v })}
+                  columns={cols}
+                  kind={control.kind === 'button' ? 'button' : 'control'}
                   placeholder="Label"
-                  className="w-36"
+                  className="w-60"
                 />
 
                 {controlNeedsColumn(control.kind) && (
                   <Select
                     value={control.column || ''}
-                    onChange={(v) => setControl({ column: v, label: control.label || v })}
-                    options={cols}
+                    onChange={(v) =>
+                      setControl({ column: v, label: control.label || (v === ANY_COLUMN ? 'Search' : v) })
+                    }
+                    // A search box can also look in every column at once.
+                    options={control.kind === 'search' ? searchColumnOptions(cols) : cols}
                     placeholder="— column —"
                     className="w-48"
                   />

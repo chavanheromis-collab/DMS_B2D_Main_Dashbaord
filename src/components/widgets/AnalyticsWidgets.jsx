@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { widgetSubset } from '../../lib/crossFilter'
 import ExportButton from '../ExportButton.jsx'
 import {
   asPercent,
@@ -1232,7 +1233,9 @@ export function GaugeWidget({ widget, rows, unfilteredRows, tabError, onCrossFil
       ? `${formatNumber(delta, widget.format, widget.aggregation)} over target`
       : `${formatNumber(Math.abs(delta), widget.format, widget.aggregation)} to go`
 
-  const crossFilter = widget.conditions?.length ? { match: widget.conditionsMatch || 'all', conditions: widget.conditions } : null
+  // The rows this gauge measures -- its own conditions, and its Conditions
+  // tab too, which was not read. See widgetSubset.
+  const crossFilter = widgetSubset(widget)
   const clickable = !!crossFilter && !!onCrossFilter && !widget.ignoreFilters
 
   function handleClick() {
@@ -1243,6 +1246,7 @@ export function GaugeWidget({ widget, rows, unfilteredRows, tabError, onCrossFil
       tab: widget.tab,
       match: crossFilter.match,
       conditions: crossFilter.conditions,
+      ...(crossFilter.groups ? { groups: crossFilter.groups } : null),
       icon: widget.icon || '🎯',
       label: widget.title,
     })

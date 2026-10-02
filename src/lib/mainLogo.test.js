@@ -132,7 +132,8 @@ test('each logo has its own backdrop', () => {
 test('the entrance draws it above, at its own size', () => {
   assert.ok(splash.includes('const mainBox = logoBox(entrance, MAIN_LOGO)'))
   assert.ok(splash.includes('useImageFallback(entrance?.[MAIN_LOGO.url], mainBox.request)'))
-  assert.ok(splash.includes('style={{ maxHeight: mainBox.height, maxWidth: mainBox.maxWidth }}'))
+  // The box, never wider than the screen, with its room taken before it paints.
+  assert.ok(splash.includes('style={{ maxHeight: mainBox.height, maxWidth: logoMaxWidth(mainBox, viewportWidth), ...(mainSize || {}) }}'))
   assert.ok(splash.includes('marginBottom: mainBox.gap'))
   assert.ok(splash.includes('backdropClass(mainBackdrop)'))
   // Above: the main mark's block comes before the one that has always

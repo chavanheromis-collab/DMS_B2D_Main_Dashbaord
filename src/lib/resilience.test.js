@@ -36,15 +36,16 @@ test('every widget is drawn inside a boundary', () => {
   // React's answer to a render error is to unmount the whole tree, so any
   // one of thirty widget types could turn the page white and take the
   // twenty-nine that were fine with it.
-  assert.ok(dashboard.includes('<ErrorBoundary label={widget.title || \'This widget\'} resetKey={widget}>'))
+  // Labelled with the title as shown -- live numbers worked out.
+  assert.ok(dashboard.includes('<ErrorBoundary label={liveWidget.title || \'This widget\'} resetKey={widget}>'))
   assert.ok(dashboard.includes('</ErrorBoundary>'))
 })
 
 test('the boundary is INSIDE the edit chrome, not around it', () => {
   // A widget that cannot draw is exactly the one an admin needs to open, so
   // its Edit pill has to survive the failure that broke the widget.
-  const at = dashboard.indexOf('<ErrorBoundary label={widget.title')
-  const editPill = dashboard.indexOf("title={`Edit ${widget.title || 'this widget'}`}")
+  const at = dashboard.indexOf('<ErrorBoundary label={liveWidget.title')
+  const editPill = dashboard.indexOf("title={`Edit ${liveWidget.title || 'this widget'}`}")
   const arrangeBar = dashboard.indexOf('<ArrangeBar')
   assert.ok(at > 0 && editPill > 0 && arrangeBar > 0)
   assert.ok(editPill < at, 'the Edit pill is rendered before the boundary opens')
