@@ -172,11 +172,13 @@ test('ONLY the neutral greys are remapped', () => {
   // An error stays rose and a KPI keeps its accent. Choosing a text colour
   // is not a request for your errors to become invisible.
   const rules = css.match(/\.card-(ink|muted|weight) :where\([^)]*\)/g) || []
-  // Five: the ink, the muted, the weight, the chart's axis text, and a
+  // Seven: the ink, the muted, the weight, the chart's axis text, a
   // control's chrome -- `.control-skin.card-ink` contains `.card-ink`, so
-  // it is counted here too. The count is the canary: a sixth means somebody
-  // swept another set of classes in, and this is where they say so.
-  assert.equal(rules.length, 5)
+  // it is counted here too -- and the ink and muted for SVG text, which is
+  // painted with `fill` (a gauge's reading). The count is the canary: an
+  // eighth means somebody swept another set of classes in, and this is
+  // where they say so.
+  assert.equal(rules.length, 7)
   for (const rule of rules) {
     assert.ok(!/rose|emerald|amber|indigo|red|green/.test(rule), rule)
   }
@@ -332,7 +334,8 @@ test('chart text can be set on the widget, in the admin panel, and on the page',
   // from the one table, rather than naming two of them by hand -- which
   // is how a third kind came to be saved by an editor and read by
   // nothing. The guarantee is unchanged and now covers every role.
-  assert.ok(editor.includes('{rolesFor(widget.type).map((role) => ('))
+  assert.ok(editor.includes('const roles = rolesFor(widget.type)'))
+  assert.ok(editor.includes('{roles.map((role) => ('))
   assert.ok(editor.includes('value={style[role.key]}'))
   assert.ok(editor.includes('onChange={(v) => setStyle({ [role.key]: v })}'))
   for (const key of ['chartText', 'legendText']) {

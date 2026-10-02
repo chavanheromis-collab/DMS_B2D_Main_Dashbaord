@@ -201,8 +201,8 @@ export default function NoteWidget({ widget }) {
     return (
       <div className={`page-chrome py-1 ${alignClass}`}>
         <div className={`flex items-center gap-3 ${align === 'center' ? 'justify-center' : ''}`}>
-          {widget.icon && <span className="text-lg leading-none">{widget.icon}</span>}
-          <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">{widget.title}</h2>
+          {widget.icon && <span className="widget-icon text-lg leading-none">{widget.icon}</span>}
+          <h2 className="widget-heading text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">{widget.title}</h2>
           {align !== 'center' && <span className="h-px flex-1 bg-gradient-to-r from-slate-300 to-transparent" />}
         </div>
         {blocks.length > 0 && (
@@ -218,20 +218,27 @@ export default function NoteWidget({ widget }) {
     const accent = widget.color || '#4F46E5'
     return (
       <div
-        className={`overflow-hidden rounded-2xl px-5 py-4 ${alignClass}`}
+        className={`overflow-hidden ${alignClass}`}
+        // Not a `.card`, so the Look's corner, shadow, border and padding
+        // are read here directly -- each falling back to the banner's own.
         style={{
           background: `linear-gradient(135deg, ${accent} 0%, ${accent}CC 100%)`,
-          boxShadow: '0 10px 30px -12px rgba(15,23,42,0.35)',
+          boxShadow: 'var(--card-shadow, 0 10px 30px -12px rgba(15,23,42,0.35))',
+          borderRadius: 'var(--card-radius, 1rem)',
+          borderStyle: 'solid',
+          borderWidth: 'var(--card-border-width, 0px)',
+          borderColor: 'var(--card-border-color, transparent)',
+          padding: 'var(--card-padding, 1rem 1.25rem)',
         }}
       >
         <div className={`flex items-start gap-3 ${align === 'center' ? 'justify-center' : ''}`}>
           {widget.icon ? (
-            <span className="text-2xl leading-none">{widget.icon}</span>
+            <span className="widget-icon text-2xl leading-none">{widget.icon}</span>
           ) : (
-            <Sparkles size={20} className="mt-0.5 shrink-0 text-white/80" />
+            <Sparkles size={20} className="widget-icon mt-0.5 shrink-0 text-white/80" />
           )}
           <div className="min-w-0">
-            {widget.title && <h2 className="text-base font-semibold text-white">{widget.title}</h2>}
+            {widget.title && <h2 className="widget-heading text-base font-semibold text-white">{widget.title}</h2>}
             {/* The banner's own colours have to win over the neutral greys
                 the block renderer uses, or white-on-indigo text arrives as
                 grey-on-indigo. */}
@@ -248,18 +255,28 @@ export default function NoteWidget({ widget }) {
     const Icon = TONE_ICONS[tone.value] || Info
     return (
       <div
-        className={`rounded-xl border px-4 py-3 ${alignClass}`}
-        style={{ backgroundColor: tone.bg, borderColor: tone.border }}
+        className={alignClass}
+        // Its tone's colours unless the Look names its own -- the callout is
+        // not a `.card`, so it reads the same properties a card would.
+        style={{
+          backgroundColor: `var(--card-bg, ${tone.bg})`,
+          borderStyle: 'solid',
+          borderColor: `var(--card-border-color, ${tone.border})`,
+          borderWidth: 'var(--card-border-width, 1px)',
+          borderRadius: 'var(--card-radius, 0.75rem)',
+          boxShadow: 'var(--card-shadow, none)',
+          padding: 'var(--card-padding, 0.75rem 1rem)',
+        }}
       >
         <div className="flex items-start gap-2.5">
           {widget.icon ? (
-            <span className="mt-px text-base leading-none">{widget.icon}</span>
+            <span className="widget-icon mt-px text-base leading-none">{widget.icon}</span>
           ) : (
-            <Icon size={16} className="mt-0.5 shrink-0" style={{ color: tone.color }} />
+            <Icon size={16} className="widget-icon mt-0.5 shrink-0" style={{ color: tone.color }} />
           )}
           <div className="min-w-0 flex-1">
             {widget.title && (
-              <p className="mb-0.5 text-sm font-semibold" style={{ color: tone.color }}>
+              <p className="widget-heading mb-0.5 text-sm font-semibold" style={{ color: tone.color }}>
                 {widget.title}
               </p>
             )}
@@ -277,7 +294,7 @@ export default function NoteWidget({ widget }) {
           <div className="text-[15px] italic leading-relaxed text-slate-600">
             <Blocks blocks={blocks} />
           </div>
-          {widget.title && <footer className="mt-2 text-[11px] font-medium text-slate-400">— {widget.title}</footer>}
+          {widget.title && <footer className="widget-heading mt-2 text-[11px] font-medium text-slate-400">— {widget.title}</footer>}
         </blockquote>
       </div>
     )
@@ -348,7 +365,7 @@ export function MediaWidget({ widget }) {
     return (
       <div className="flex flex-col items-center gap-1">
         {image}
-        {caption && <p className="text-center text-[11px] text-slate-400">{caption}</p>}
+        {caption && <p className="widget-caption text-center text-[11px] text-slate-400">{caption}</p>}
       </div>
     )
   }
@@ -361,7 +378,7 @@ export function MediaWidget({ widget }) {
         </h2>
       )}
       <div className="flex flex-1 items-center justify-center overflow-hidden">{image}</div>
-      {caption && <p className="mt-2 text-center text-[11px] text-slate-400">{caption}</p>}
+      {caption && <p className="widget-caption mt-2 text-center text-[11px] text-slate-400">{caption}</p>}
     </div>
   )
 }
@@ -409,12 +426,12 @@ export function CountdownWidget({ widget }) {
   if (state.mode === 'clock') {
     return (
       <div className="card flex h-full flex-col items-center justify-center py-4 text-center">
-        {widget.title && <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">{widget.title}</p>}
-        <p className={`font-bold tabular-nums leading-none ${size.number}`} style={{ color: state.color }}>
+        {widget.title && <p className="widget-title mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">{widget.title}</p>}
+        <p className={`widget-value font-bold tabular-nums leading-none ${size.number}`} style={{ color: state.color }}>
           {state.clock}
         </p>
         {widget.showDate !== false && (
-          <p className="mt-2 text-xs text-slate-400">
+          <p className="widget-caption mt-2 text-xs text-slate-400">
             {widget.showWeekday !== false && `${state.weekday}, `}
             {state.date}
           </p>
@@ -428,23 +445,23 @@ export function CountdownWidget({ widget }) {
 
   return (
     <div className="card flex h-full flex-col items-center justify-center py-4 text-center">
-      {label && <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</p>}
+      {label && <p className="widget-title mb-2 text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</p>}
 
       {done ? (
-        <p className={`font-bold leading-none ${size.number}`} style={{ color: state.color }}>
+        <p className={`widget-value font-bold leading-none ${size.number}`} style={{ color: state.color }}>
           {widget.doneLabel || 'Time’s up'}
         </p>
       ) : (
         <div className={`flex items-end justify-center ${size.gap}`}>
           {state.units.map((unit) => (
             <div key={unit} className="flex flex-col items-center">
-              <span className={`font-bold tabular-nums leading-none ${size.number}`} style={{ color: state.color }}>
+              <span className={`widget-value font-bold tabular-nums leading-none ${size.number}`} style={{ color: state.color }}>
                 {/* Padded so the digits do not shuffle sideways as the
                     number crosses ten -- a clock that jitters reads as
                     broken even when it is right. */}
                 {unit === 'days' ? state.parts[unit] : String(state.parts[unit]).padStart(2, '0')}
               </span>
-              <span className={`mt-1 font-medium uppercase tracking-wide text-slate-400 ${size.unit}`}>
+              <span className={`widget-label mt-1 font-medium uppercase tracking-wide text-slate-400 ${size.unit}`}>
                 {UNIT_LABELS[unit]}
               </span>
             </div>
@@ -453,7 +470,7 @@ export function CountdownWidget({ widget }) {
       )}
 
       {widget.showDate !== false && (
-        <p className="mt-3 text-[11px] text-slate-400">
+        <p className="widget-caption mt-3 text-[11px] text-slate-400">
           {state.mode === 'since' ? 'since' : done ? 'was' : 'until'} {state.targetWeekday}, {state.targetLabel}
         </p>
       )}

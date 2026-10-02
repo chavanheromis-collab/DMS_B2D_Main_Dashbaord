@@ -141,12 +141,12 @@ function StatCell({ stat, widget, layout }) {
       style={tinted ? { backgroundColor: `${stat.color}0D`, border: `1px solid ${stat.color}22` } : undefined}
     >
       <div className={inRow ? 'min-w-0 flex-1' : ''}>
-        <p className="flex items-center gap-1 truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+        <p className="widget-label flex items-center gap-1 truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
           {stat.icon && <span className="text-xs leading-none">{stat.icon}</span>}
           {stat.label}
         </p>
         {!inRow && (
-          <p className="mt-0.5 text-xl font-bold leading-tight tabular-nums" style={{ color: stat.color }}>
+          <p className="widget-value mt-0.5 text-xl font-bold leading-tight tabular-nums" style={{ color: stat.color }}>
             {stat.formatted}
           </p>
         )}
@@ -154,7 +154,7 @@ function StatCell({ stat, widget, layout }) {
 
       <div className={inRow ? 'flex shrink-0 items-center gap-3' : 'mt-1 flex items-center justify-between gap-2'}>
         {inRow && (
-          <span className="text-base font-bold tabular-nums" style={{ color: stat.color }}>
+          <span className="widget-value text-base font-bold tabular-nums" style={{ color: stat.color }}>
             {stat.formatted}
           </span>
         )}
@@ -221,9 +221,9 @@ export function BulletWidget({ widget, rows, unfilteredRows, tabError, dateOrder
           {lines.map((line) => (
             <div key={line.id}>
               <div className="mb-1 flex items-baseline justify-between gap-2">
-                <span className="truncate text-xs font-medium text-slate-700">{line.label}</span>
+                <span className="widget-label truncate text-xs font-medium text-slate-700">{line.label}</span>
                 <span className="flex shrink-0 items-baseline gap-1.5 text-[11px]">
-                  <span className="font-bold tabular-nums" style={{ color: line.color }}>
+                  <span className="widget-value font-bold tabular-nums" style={{ color: line.color }}>
                     {line.formatted}
                   </span>
                   <span className="text-slate-400">/ {line.targetFormatted}</span>
@@ -379,7 +379,7 @@ function MoverColumn({ title, movers, widget, onDrill, empty }) {
                 }`}
                 title={`${mover.name}: ${mover.beforeFormatted} → ${mover.formatted}`}
               >
-                <span className="min-w-0 flex-1 truncate text-xs text-slate-600">
+                <span className="widget-label min-w-0 flex-1 truncate text-xs text-slate-600">
                   {mover.name}
                   {mover.isNew && (
                     <span className="ml-1 rounded bg-emerald-50 px-1 text-[9px] font-semibold text-emerald-600">
@@ -402,7 +402,7 @@ function MoverColumn({ title, movers, widget, onDrill, empty }) {
                   />
                 </span>
 
-                <span className="shrink-0 text-[11px] font-semibold tabular-nums" style={{ color }}>
+                <span className="widget-value shrink-0 text-[11px] font-semibold tabular-nums" style={{ color }}>
                   {mover.changeFormatted}
                 </span>
                 <span className="w-10 shrink-0 text-right text-[10px] tabular-nums text-slate-400">

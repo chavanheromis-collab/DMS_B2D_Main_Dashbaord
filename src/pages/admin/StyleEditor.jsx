@@ -15,6 +15,31 @@ import TypographyFields, { MarkTextFields } from '../../components/TypographyFie
 import ChartVisualFields from '../../components/ChartVisualFields.jsx'
 import { hasChartText, rolesFor } from '../../lib/typography'
 import { CHROME_TOGGLES } from '../../lib/widgetChrome'
+import { isStarterColor, ownAccent } from '../../lib/pageThemes'
+
+/**
+ * Which of the card's parts this widget draws at all -- a switch for a part
+ * it does not have is a control that does nothing.
+ */
+function chromeFor(type) {
+  const roles = rolesFor(type).map((r) => r.key)
+  return CHROME_TOGGLES.filter((t) =>
+    t.field === 'hideTitle'
+      ? roles.includes('titleText') || type === 'kpi'
+      : t.field === 'hideCaption'
+        ? roles.includes('captionText')
+        : type !== 'spin360'
+  )
+}
+
+/** Why the card's surface settings cannot show on this widget, if they cannot. */
+function noSurfaceReason(widget) {
+  if ((widget.type === 'spin360' || widget.type === 'media') && widget.bare)
+    return 'This widget is set to “No card” in Setup, so background, border, corners and shadow have no card to show on. Text and accent still apply.'
+  if (widget.type === 'note' && widget.noteStyle === 'section')
+    return 'A section heading is drawn on the page, not in a card, so background, border, corners and shadow do not show. Heading text still applies.'
+  return ''
+}
 
 /**
  * Per-widget appearance.
@@ -28,6 +53,13 @@ import { CHROME_TOGGLES } from '../../lib/widgetChrome'
 export default function StyleEditor({ widget, set }) {
   const style = { ...DEFAULT_WIDGET_STYLE, ...(widget.style || {}) }
   const resolved = resolveStyle(style)
+  const chrome = chromeFor(widget.type)
+  const roles = rolesFor(widget.type)
+  const surfaceNote = noSurfaceReason(widget)
+  // The accent paints the widget's main colour -- unless a colour was
+  // picked for it in Setup, which is a decision about this widget's data
+  // and keeps winning. Said here, so the picker never seems to do nothing.
+  const accentHeld = Boolean(ownAccent(widget)) && !isStarterColor(widget.color)
   // Only to re-render after a copy -- the look itself lives outside React,
   // because it has to survive closing one widget's editor and opening
   // another's, which is the whole point of copying it.
@@ -108,10 +140,11 @@ export default function StyleEditor({ widget, set }) {
           it is the setting most likely to be wanted and the one an admin
           can see the effect of instantly -- and because a card whose title
           is switched off has nothing else in this panel to look at. */}
+      {chrome.length > 0 && (
       <div className="mb-2 rounded-lg border border-violet-100 bg-white/70 p-2">
         <p className="mb-1 text-[11px] font-medium text-slate-500">What this card shows</p>
         <div className="flex flex-col gap-1">
-          {CHROME_TOGGLES.map((t) => (
+          {chrome.map((t) => (
             <Toggle
               key={t.field}
               checked={Boolean(widget[t.field])}
@@ -121,9 +154,14 @@ export default function StyleEditor({ widget, set }) {
           ))}
         </div>
         <p className="mt-1 text-[11px] leading-snug text-slate-400">
-          {CHROME_TOGGLES.map((t) => t.hint).join(' ')}
+          {chrome.map((t) => t.hint).join(' ')}
         </p>
       </div>
+      )}
+
+      {surfaceNote && (
+        <p className="mb-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-700">{surfaceNote}</p>
+      )}
 
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1 text-[11px] font-medium text-violet-700">
@@ -167,12 +205,24 @@ export default function StyleEditor({ widget, set }) {
           no switch. Offered only once a background has been chosen, because
           on the stock near-white surface it makes the card unreadable. */}
       {style.bg && (
-        <div className="mb-1.5">
+        <div className="mb-1.5 flex flex-wrap items-center gap-2">
+          {/* Shows what the card WILL do: until it is switched by hand,
+              the background decides (see resolveStyle). */}
           <Toggle
-            checked={style.invert}
+            checked={Boolean(resolved?.invert)}
             onChange={(v) => setStyle({ invert: v })}
             label="Light text (for a dark card)"
           />
+          {style.invert === null || style.invert === undefined ? (
+            <span className="text-[10px] text-slate-400">automatic, from the background</span>
+          ) : (
+            <button
+              onClick={() => setStyle({ invert: null })}
+              className="text-[10px] text-slate-500 underline hover:text-slate-700"
+            >
+              decide from the background
+            </button>
+          )}
         </div>
       )}
 
@@ -199,6 +249,16 @@ export default function StyleEditor({ widget, set }) {
         {numberField('Inner padding', 'padding', 'px')}
         {colorField('Accent', 'accent', '#4F46E5')}
       </div>
+      {accentHeld && (
+        <p className="mt-1 text-[10px] text-slate-500">
+          The accent is not painting this widget’s figures: it has its own colour picked in Setup (
+          <span className="inline-block h-2 w-2 rounded-full align-middle" style={{ backgroundColor: widget.color }} />{' '}
+          {widget.color}).{' '}
+          <button onClick={() => set({ color: '' })} className="underline hover:text-slate-700">
+            Use the accent instead
+          </button>
+        </p>
+      )}
 
       {/* Text is not one field. It is the colour of the headings, the
           colour of the captions, the typeface, the weight, the letter
@@ -220,8 +280,9 @@ export default function StyleEditor({ widget, set }) {
             Driven by the table rather than written out: a fifth kind is
             a row in lib/typography.js, not four edits in three files
             that have to agree. */}
+        {roles.length > 0 && (
         <div className="space-y-2 rounded-lg border border-violet-100 bg-white/60 p-2">
-          {rolesFor(widget.type).map((role) => (
+          {roles.map((role) => (
             <MarkTextFields
               key={role.key}
               label={role.label}
@@ -231,6 +292,7 @@ export default function StyleEditor({ widget, set }) {
             />
           ))}
         </div>
+        )}
       </div>
 
       {/* The text is one decision and the DRAWING is another: the grid, the

@@ -203,8 +203,28 @@ export function hasChartText(type) {
 // because a control that does nothing is the bug this whole file exists
 // to fix. `null` means every widget draws it.
 
-/** Widgets that draw a figure and a name for it. */
-const FIGURE = new Set(['kpi', 'table', 'pivot', 'leaderboard', 'metric', 'gauge', 'bullet', 'countdown'])
+/** Widgets that draw a figure and a name for it -- each marks them with
+ *  `widget-value` / `widget-label`, or draws them as table cells. */
+const FIGURE = new Set([
+  'kpi',
+  'table',
+  'pivot',
+  'leaderboard',
+  'gauge',
+  'bullet',
+  'countdown',
+  'stat',
+  'scorecard',
+  'movers',
+])
+
+// And the few that do NOT draw one of the two every card has.
+//   A KPI's title is its NAME, drawn beside the figure -- "Names" sizes
+//   it, and a separate Heading would be a second control for one line.
+//   A 360° viewer draws no title or caption at all.
+//   A filter panel, and a note, have no caption line.
+const NO_HEADING = new Set(['kpi', 'spin360'])
+const NO_CAPTION = new Set(['spin360', 'filters', 'note'])
 
 export const TEXT_ROLES = [
   {
@@ -214,6 +234,7 @@ export const TEXT_ROLES = [
     label: 'Heading',
     hint: 'The widget’s own name, at the top of the card.',
     where: null,
+    skip: NO_HEADING,
   },
   {
     key: 'captionText',
@@ -222,6 +243,7 @@ export const TEXT_ROLES = [
     label: 'Caption',
     hint: 'The small print under the heading — which tab, which column, what is filtered.',
     where: null,
+    skip: NO_CAPTION,
   },
   {
     key: 'valueText',
@@ -257,7 +279,7 @@ export const TEXT_ROLES = [
 
 /** Which kinds of writing this widget actually has. */
 export function rolesFor(type) {
-  return TEXT_ROLES.filter((role) => !role.where || role.where.has(type))
+  return TEXT_ROLES.filter((role) => (!role.where || role.where.has(type)) && !role.skip?.has(type))
 }
 
 /** Every role's properties, merged. */

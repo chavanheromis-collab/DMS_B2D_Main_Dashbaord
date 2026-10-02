@@ -129,8 +129,8 @@ export function ScorecardWidget({ widget, rows, unfilteredRows, tabError, dateOr
               { label: widget.labelB || 'B', value: valueB, color: widget.colorB || '#94A3B8' },
             ].map((side) => (
               <div key={side.label} className="rounded-xl p-3" style={{ backgroundColor: `${side.color}0F`, border: `1px solid ${side.color}30` }}>
-                <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">{side.label}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums" style={{ color: side.color }}>
+                <p className="widget-label truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">{side.label}</p>
+                <p className="widget-value mt-1 text-xl font-bold tabular-nums" style={{ color: side.color }}>
                   {fmt(side.value)}
                 </p>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/60">

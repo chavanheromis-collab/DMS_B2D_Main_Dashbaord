@@ -258,7 +258,8 @@ const read = (p) =>
 test('the page draws every widget in its theme, and the chart colours on the drawn copy only', () => {
   const dash = read('pages/Dashboard.jsx')
   assert.ok(dash.includes('? styleWithLook(widget.style, look, lookState.themeForce)'))
-  assert.ok(dash.includes('allowedWidgets.map((w) => withLookPalette(w, look, lookState.themeForce))'))
+  // After the widget's own accent, so that counts as the widget's colour.
+  assert.ok(dash.includes('look ? withLookPalette(withOwnAccent(w), look, lookState.themeForce) : withOwnAccent(w)'))
 })
 
 test('a theme is tried live and saved with the design, as values', () => {

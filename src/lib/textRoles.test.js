@@ -93,10 +93,22 @@ test('a role is offered only where the widget draws it', () => {
   // does nothing is the bug this file exists to fix.
   const names = (type) => rolesFor(type).map((r) => r.key)
 
-  // Every widget has a heading and a caption.
-  for (const type of ['kpi', 'chart', 'table', 'flow', 'spin360']) {
+  // Nearly every widget has a heading and a caption.
+  for (const type of ['chart', 'table', 'flow', 'gauge', 'countdown']) {
     assert.ok(names(type).includes('titleText'), type)
     assert.ok(names(type).includes('captionText'), type)
+  }
+  // ...but not the ones that draw neither. A KPI's title is its name, so
+  // "Names" is the one control for it; a 360° viewer draws no header.
+  assert.equal(names('kpi').includes('titleText'), false)
+  assert.ok(names('kpi').includes('captionText'))
+  assert.ok(names('kpi').includes('labelText'))
+  assert.deepEqual(names('spin360'), [])
+  assert.equal(names('filters').includes('captionText'), false)
+  // Figures and names on every widget that marks them.
+  for (const type of ['stat', 'scorecard', 'movers', 'bullet', 'gauge', 'countdown']) {
+    assert.ok(names(type).includes('valueText'), type)
+    assert.ok(names(type).includes('labelText'), type)
   }
   // Only a chart has axis text and a legend.
   assert.ok(names('chart').includes('chartText'))
@@ -182,7 +194,8 @@ test('the chart roles behave exactly as they did before the table', () => {
 test('the editor lists whatever the table says, rather than two by hand', () => {
   // Two hard-coded blocks were how a third kind of writing came to be
   // saved by the editor and read by nothing.
-  assert.ok(editor.includes('{rolesFor(widget.type).map((role) => ('))
+  assert.ok(editor.includes('const roles = rolesFor(widget.type)'))
+  assert.ok(editor.includes('{roles.map((role) => ('))
   assert.ok(editor.includes('value={style[role.key]}'))
   assert.ok(editor.includes('label={role.label}'))
   assert.ok(editor.includes('hint={role.hint}'))

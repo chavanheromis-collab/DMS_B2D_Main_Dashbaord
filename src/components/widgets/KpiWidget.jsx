@@ -388,7 +388,7 @@ export default function KpiWidget({
             className="widget-label mt-2 truncate font-semibold uppercase tracking-wide text-slate-500"
             style={{ fontSize: `var(--wlabel-size, ${scale?.label ? scale.label + 'px' : '11px'})`, color: surface.muted || undefined }}
           >
-            {widget.icon ? `${widget.icon} ` : ''}
+            {widget.icon ? <span className="widget-icon">{widget.icon} </span> : ''}
             {widget.title}
           </p>
           {clickable && (
@@ -410,7 +410,7 @@ export default function KpiWidget({
             className="widget-label min-w-0 flex-1 truncate font-semibold"
             style={{ fontSize: `var(--wlabel-size, ${scale?.label ? scale.label + 'px' : '12px'})`, color: surface.muted || undefined }}
           >
-            {widget.icon ? `${widget.icon} ` : ''}
+            {widget.icon ? <span className="widget-icon">{widget.icon} </span> : ''}
             {widget.title}
           </span>
           <span
@@ -430,7 +430,7 @@ export default function KpiWidget({
             className="widget-label truncate font-semibold uppercase tracking-wide"
             style={{ fontSize: `var(--wlabel-size, ${scale?.label ? scale.label + 'px' : '11px'})`, color: surface.muted || undefined }}
           >
-            {widget.icon ? `${widget.icon} ` : ''}
+            {widget.icon ? <span className="widget-icon">{widget.icon} </span> : ''}
             {widget.title}
           </p>
           <div className="mt-1.5 flex items-end gap-2">
@@ -454,7 +454,7 @@ export default function KpiWidget({
           {/* What it was measured against, said in full. A chip reading
               "+12%" with nothing to compare it to is a number wearing the
               clothes of a judgement. */}
-          <p className="mt-1 truncate text-[10px]" style={{ color: surface.muted || undefined }}>
+          <p className="widget-caption mt-1 truncate text-[10px]" style={{ color: surface.muted || undefined }}>
             {delta
               ? `vs ${delta.basis === 'target' ? 'target' : 'unfiltered'} ${formatNumber(
                   delta.against,
@@ -475,7 +475,7 @@ export default function KpiWidget({
               className="widget-label min-w-0 truncate font-semibold uppercase tracking-wide"
               style={{ fontSize: `var(--wlabel-size, ${scale?.label ? scale.label + 'px' : '11px'})`, color: surface.muted || undefined }}
             >
-              {widget.icon ? `${widget.icon} ` : ''}
+              {widget.icon ? <span className="widget-icon">{widget.icon} </span> : ''}
               {widget.title}
             </span>
             <span className="shrink-0 text-[10px] font-semibold tabular-nums" style={{ color: surface.muted || undefined }}>
@@ -500,7 +500,7 @@ export default function KpiWidget({
               it. Where a target exists the bar fills towards it, so full
               IS the target -- the tick sits at the end and the eye reads
               "short of it" or "past it" without doing any arithmetic. */}
-          <p className="mt-1 truncate text-[10px]" style={{ color: surface.muted || undefined }}>
+          <p className="widget-caption mt-1 truncate text-[10px]" style={{ color: surface.muted || undefined }}>
             {ringIsMeaningful({ target: widget.kpiTarget, baseline })
               ? `of ${formatNumber(
                   Number(widget.kpiTarget) > 0 ? Number(widget.kpiTarget) : baseline,
@@ -601,7 +601,7 @@ export default function KpiWidget({
               style={{ width: `${share}%`, backgroundColor: color }}
             />
           </div>
-          <p className="relative mt-1 truncate text-[10px] text-slate-400">
+          <p className="widget-caption relative mt-1 truncate text-[10px] text-slate-400">
             of{' '}
             {formatNumber(
               baseline,
@@ -612,7 +612,7 @@ export default function KpiWidget({
           </p>
         </>
       ) : (
-        widget.ignoreFilters && <p className="relative mt-1 truncate text-[10px] text-slate-400">unfiltered</p>
+        widget.ignoreFilters && <p className="widget-caption relative mt-1 truncate text-[10px] text-slate-400">unfiltered</p>
       )}
     </div>
   )
@@ -798,7 +798,7 @@ function RoundKpi({
           style={{ height: boxH }}
         >
           <span
-            className={`font-bold leading-none tabular-nums ${
+            className={`widget-value font-bold leading-none tabular-nums ${
               shape === 'badge' ? 'text-white' : surface.ink ? '' : 'text-slate-800'
             }`}
             style={{
@@ -823,7 +823,7 @@ function RoundKpi({
         className="widget-label max-w-full truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500"
         style={{ ...sizeStyle(scale?.label), color: surface.muted || undefined }}
       >
-        {widget.icon ? `${widget.icon} ` : ''}
+        {widget.icon ? <span className="widget-icon">{widget.icon} </span> : ''}
         {widget.title}
       </p>
 

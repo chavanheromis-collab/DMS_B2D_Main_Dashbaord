@@ -1275,7 +1275,7 @@ export function GaugeWidget({ widget, rows, unfilteredRows, tabError, onCrossFil
       style={isDrilled ? { '--tw-ring-color': color } : undefined}
     >
       <div className="mb-1 flex w-full items-center justify-between">
-        <p className="text-[14px] font-semibold uppercase tracking-wide text-slate-800">{widget.title}</p>
+        <p className="widget-heading text-[14px] font-semibold uppercase tracking-wide text-slate-800">{widget.title}</p>
         <span className="flex items-center gap-1">
           {clickable && (
             <MousePointerClick
@@ -1284,7 +1284,7 @@ export function GaugeWidget({ widget, rows, unfilteredRows, tabError, onCrossFil
               style={{ color }}
             />
           )}
-          {widget.icon && <span className="text-sm leading-none">{widget.icon}</span>}
+          {widget.icon && <span className="widget-icon text-sm leading-none">{widget.icon}</span>}
         </span>
       </div>
 
@@ -1314,10 +1314,13 @@ export function GaugeWidget({ widget, rows, unfilteredRows, tabError, onCrossFil
           style={{ transition: 'cx 600ms ease, cy 600ms ease' }}
         />
 
-        <text x="65" y="56" textAnchor="middle" className="fill-slate-800" style={{ fontSize: 19, fontWeight: 700 }}>
+        {/* Classed like every other figure, so the Look's Values and
+            Names settings reach a gauge too. SVG text takes `fill`, not
+            `color` -- see `.widget-svg` in index.css. */}
+        <text x="65" y="56" textAnchor="middle" className="widget-value widget-svg fill-slate-800" style={{ fontSize: 19, fontWeight: 700 }}>
           {formatNumber(value, widget.format, widget.aggregation)}
         </text>
-        <text x="65" y="70" textAnchor="middle" className="fill-slate-400" style={{ fontSize: 9 }}>
+        <text x="65" y="70" textAnchor="middle" className="widget-label widget-svg fill-slate-400" style={{ fontSize: 9 }}>
           {lowerIsBetter ? 'ceiling' : 'target'} {formatNumber(target, widget.format, widget.aggregation)}
         </text>
       </svg>
@@ -1327,7 +1330,7 @@ export function GaugeWidget({ widget, rows, unfilteredRows, tabError, onCrossFil
           {onTarget ? '✓ on target' : deltaLabel}
         </span>
       </div>
-      <p className="mt-0.5 truncate text-[10px] text-slate-400">
+      <p className="widget-caption mt-0.5 truncate text-[10px] text-slate-400">
        
         {widget.conditions?.length > 0 && ' · conditioned'}
       </p>

@@ -32,7 +32,16 @@ import {
 } from '../lib/spaces'
 import { filterPagesFor } from '../lib/membership'
 import { writeListMerged } from '../lib/pageSave'
-import { applyPageTheme, lookClass, lookOf, lookVars, pageThemeOf, styleWithLook, withLookPalette } from '../lib/pageThemes'
+import {
+  applyPageTheme,
+  lookClass,
+  lookOf,
+  lookVars,
+  pageThemeOf,
+  styleWithLook,
+  withLookPalette,
+  withOwnAccent,
+} from '../lib/pageThemes'
 import { remember } from '../lib/stableList'
 import { useStableList } from '../hooks/useStableList'
 import { useUsageTracker } from '../hooks/useUsageTracker'
@@ -967,7 +976,11 @@ export default function Dashboard() {
     () =>
       mapTabFields(
         {
-          widgets: look ? allowedWidgets.map((w) => withLookPalette(w, look, lookState.themeForce)) : allowedWidgets,
+          // The widget's own Look accent first, so it counts as the
+          // widget's colour and the page's palette leaves it alone.
+          widgets: allowedWidgets.map((w) =>
+            look ? withLookPalette(withOwnAccent(w), look, lookState.themeForce) : withOwnAccent(w)
+          ),
           controls: pageControls,
         },
         labelFor

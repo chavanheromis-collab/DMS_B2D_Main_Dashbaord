@@ -281,6 +281,46 @@ export function withPageTheme(style, pageTheme) {
   return { ...(style || {}), theme: pageTheme }
 }
 
+/**
+ * An opaque colour's relative luminance (0 black … 1 white), or null for
+ * anything it cannot be sure of -- a translucent surface takes its
+ * darkness from whatever is behind it, which this cannot see.
+ */
+export function surfaceLuminance(color) {
+  const c = String(color || '').trim().toLowerCase()
+  let rgb = null
+  let m = c.match(/^#([0-9a-f]{3})$/)
+  if (m) rgb = m[1].split('').map((x) => parseInt(x + x, 16))
+  m = c.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/)
+  if (m) {
+    if (m[2] && parseInt(m[2], 16) < 230) return null
+    rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16))
+  }
+  m = c.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/)
+  if (m) {
+    if (m[4] !== undefined) {
+      const a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])
+      if (a < 0.9) return null
+    }
+    rgb = [m[1], m[2], m[3]].map(Number)
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null
+  const lin = rgb.map((v) => {
+    const s = Math.min(255, Math.max(0, v)) / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+}
+
+/**
+ * Does this surface need light text? True below the luminance where
+ * white text starts to out-contrast the card's near-black ink (#1e293b).
+ */
+export function needsLightText(color) {
+  const l = surfaceLuminance(color)
+  return l === null ? null : l < 0.227
+}
+
 const isGroup = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const anySet = (group) => Object.values(group).some((v) => v !== null && v !== undefined && v !== '')
 
@@ -301,6 +341,17 @@ export function resolveStyle(style) {
     // report every widget on the page as restyled.
     if (isGroup(value) && !anySet(value)) continue
     merged[key] = value
+  }
+
+  // Light or dark text, decided by the background the admin actually
+  // picked -- unless they said which themselves. A dark theme brings light
+  // text with it, and a light background typed over that theme kept it:
+  // pale text on a pale card, the colour control appearing to break the
+  // card. So a background of the widget's own decides, from how dark it
+  // is; a translucent one cannot be judged and changes nothing.
+  if ((style.invert === null || style.invert === undefined) && style.bg && style.bg !== TRANSPARENT) {
+    const light = needsLightText(style.bg)
+    if (light !== null) merged.invert = light
   }
   return Object.keys(merged).length ? merged : null
 }

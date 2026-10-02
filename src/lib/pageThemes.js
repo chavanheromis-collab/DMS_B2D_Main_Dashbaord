@@ -2,6 +2,7 @@ import { DEFAULT_BACKGROUND } from './pageBackground.js'
 import { CHART_VISUAL_PRESETS, DEFAULT_CHART_VISUALS } from './chartVisuals.js'
 import { CARD_FONTS } from './typography.js'
 import { KPI_PALETTE, PALETTE, STAGE_PALETTE } from './config.js'
+import { resolveStyle, TRANSPARENT } from './widgetStyle.js'
 
 // ---------------------------------------------------------------------
 // One press turns the whole page
@@ -549,6 +550,45 @@ export function withLookPalette(widget, look, force = false) {
 // actually chose is left alone unless the page asks for every widget.
 
 const STARTERS = [PALETTE, KPI_PALETTE, STAGE_PALETTE].map((list) => list.map((c) => c.toLowerCase()))
+
+/**
+ * The widget's OWN Look accent as a colour it can draw with, or null.
+ *
+ * "transparent" is the Look's "none" -- no accent at all -- so it never
+ * becomes a colour to paint a figure in.
+ */
+export function ownAccent(widget) {
+  const accent = resolveStyle(widget?.style)?.accent
+  if (typeof accent !== 'string' || !accent.trim() || accent === TRANSPARENT) return null
+  return accent
+}
+
+/** Was this colour chosen by somebody, or handed out when the widget was made? */
+export function isStarterColor(color) {
+  return color === undefined || color === null || color === '' || starterIndex(color) !== -1
+}
+
+/**
+ * A widget drawn in its Look accent.
+ *
+ * The Accent picker is on every widget's Look tab, and until this it
+ * reached almost nothing: the widgets draw in `widget.color` -- a KPI's
+ * figure, a pivot's bars, a gauge's arc, a single-colour chart, a
+ * banner -- and the accent was only ever a CSS property none of them
+ * read. So it travels the way the page theme's accent already does: as
+ * the colour on the drawn copy.
+ *
+ * Only over a colour nobody chose. A colour picked in Setup is a
+ * decision about THIS widget's data and keeps winning; the starter
+ * colour a new widget is handed is not one. The same object back when
+ * nothing changes, so cached work survives.
+ */
+export function withOwnAccent(widget) {
+  const accent = ownAccent(widget)
+  if (!accent || !isStarterColor(widget.color)) return widget
+  if (String(widget.color || '').toLowerCase() === accent.toLowerCase()) return widget
+  return { ...widget, color: accent }
+}
 
 function starterIndex(color) {
   const c = String(color || '').toLowerCase()

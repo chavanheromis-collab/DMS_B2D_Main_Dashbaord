@@ -169,7 +169,10 @@ test('the admin can find it where they change how a widget looks', () => {
   // Inside the map over the real list. The hint line below the switches
   // maps the same constant and the switch markup survives an emptied list,
   // so either half checked alone proves nothing.
-  const at = editor.indexOf('{CHROME_TOGGLES.map((t) => (')
+  // The list is narrowed to the parts this widget draws (`chromeFor`),
+  // and the narrowing is FROM the constant.
+  assert.ok(editor.includes('return CHROME_TOGGLES.filter((t) =>'))
+  const at = editor.indexOf('{chrome.map((t) => (')
   assert.ok(at >= 0, 'the switches are not driven by the list')
   const rendered = editor.slice(at, editor.indexOf('))}', at))
   assert.ok(rendered.includes('checked={Boolean(widget[t.field])}'), 'the switches are not offered')

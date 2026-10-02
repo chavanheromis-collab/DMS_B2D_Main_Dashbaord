@@ -599,25 +599,46 @@ aside.fixed.right-0 {
  * of them. The hook is what a widget uses when its figure is not a
  * cell: a KPI's number, a gauge's reading.
  */
-.wtitle-ink :where(.widget-title) { color: var(--wtitle-text); }
-.wtitle-font :where(.widget-title) { font-family: var(--wtitle-font); }
-.wtitle-size :where(.widget-title) { font-size: var(--wtitle-size); }
-.wtitle-weight :where(.widget-title) { font-weight: var(--wtitle-weight); }
+/* `!important`, deliberately. Each of these is ONE explicit choice about
+ * ONE kind of text, and three broader rules used to beat it: the card's
+ * overall text colour and weight (`.card-ink`, `.card-weight`, written
+ * later in this file), the dark-card remap (`.card-invert … .card`, three
+ * classes deep), and the inline colour a widget gives its figures (a
+ * stat's series colour, a KPI tile's ink). So a heading colour on a dark
+ * theme, or a Values colour on a stat grid, saved and did nothing. A rule
+ * here only exists while its role has been set -- the class is absent
+ * otherwise -- so nothing unset is pinned.
+ *
+ * `.widget-heading` is the title hook for a heading that is not the
+ * standard sticky header: a gauge's, a note's section line, a banner's.
+ */
+.wtitle-ink :where(.widget-title, .widget-heading) { color: var(--wtitle-text) !important; }
+.wtitle-font :where(.widget-title, .widget-heading) { font-family: var(--wtitle-font) !important; }
+.wtitle-size :where(.widget-title, .widget-heading) { font-size: var(--wtitle-size) !important; }
+.wtitle-weight :where(.widget-title, .widget-heading) { font-weight: var(--wtitle-weight) !important; }
 
-.wcaption-ink :where(.widget-caption) { color: var(--wcaption-text); }
-.wcaption-font :where(.widget-caption) { font-family: var(--wcaption-font); }
-.wcaption-size :where(.widget-caption) { font-size: var(--wcaption-size); }
-.wcaption-weight :where(.widget-caption) { font-weight: var(--wcaption-weight); }
+.wcaption-ink :where(.widget-caption) { color: var(--wcaption-text) !important; }
+.wcaption-font :where(.widget-caption) { font-family: var(--wcaption-font) !important; }
+.wcaption-size :where(.widget-caption) { font-size: var(--wcaption-size) !important; }
+.wcaption-weight :where(.widget-caption) { font-weight: var(--wcaption-weight) !important; }
 
-.wvalue-ink :where(.widget-value, tbody td) { color: var(--wvalue-text); }
-.wvalue-font :where(.widget-value, tbody td) { font-family: var(--wvalue-font); }
-.wvalue-size :where(.widget-value, tbody td) { font-size: var(--wvalue-size); }
-.wvalue-weight :where(.widget-value, tbody td) { font-weight: var(--wvalue-weight); }
+.wvalue-ink :where(.widget-value, tbody td) { color: var(--wvalue-text) !important; }
+.wvalue-font :where(.widget-value, tbody td) { font-family: var(--wvalue-font) !important; }
+.wvalue-size :where(.widget-value, tbody td) { font-size: var(--wvalue-size) !important; }
+.wvalue-weight :where(.widget-value, tbody td) { font-weight: var(--wvalue-weight) !important; }
 
-.wlabel-ink :where(.widget-label, thead th) { color: var(--wlabel-text); }
-.wlabel-font :where(.widget-label, thead th) { font-family: var(--wlabel-font); }
-.wlabel-size :where(.widget-label, thead th) { font-size: var(--wlabel-size); }
-.wlabel-weight :where(.widget-label, thead th) { font-weight: var(--wlabel-weight); }
+.wlabel-ink :where(.widget-label, thead th) { color: var(--wlabel-text) !important; }
+.wlabel-font :where(.widget-label, thead th) { font-family: var(--wlabel-font) !important; }
+.wlabel-size :where(.widget-label, thead th) { font-size: var(--wlabel-size) !important; }
+.wlabel-weight :where(.widget-label, thead th) { font-weight: var(--wlabel-weight) !important; }
+
+/* SVG text is painted with `fill`, not `color` -- a gauge's reading. */
+.wvalue-ink :where(.widget-svg.widget-value) { fill: var(--wvalue-text) !important; }
+.wlabel-ink :where(.widget-svg.widget-label) { fill: var(--wlabel-text) !important; }
+.card-ink :where(.widget-svg.fill-slate-800) { fill: var(--card-text); }
+.card-muted :where(.widget-svg.fill-slate-400) { fill: var(--card-text-muted); }
+.card-invert:not(.card-ink) .card :where(.widget-svg.fill-slate-800) { fill: #e2e8f0; }
+.card-invert:not(.card-muted) .card :where(.widget-svg.fill-slate-400) { fill: #94a3b8; }
 
 /* Chart text that filters when it is clicked.
  *
@@ -1380,8 +1401,14 @@ aside.fixed.right-0 {
    `display: none` and not `visibility: hidden`: the point of turning a
    title off is to get the space back. */
 .chrome-no-title .widget-title,
+.chrome-no-title .widget-heading,
 .chrome-no-icon .widget-icon,
 .chrome-no-caption .widget-caption {
+  display: none;
+}
+/* A KPI's title IS its name, drawn beside the figure -- hiding the title
+   leaves the number on its own, which is what the switch is for there. */
+.chrome-no-title .kpi-card .widget-label {
   display: none;
 }
 
