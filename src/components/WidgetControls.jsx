@@ -15,6 +15,7 @@ import { controlWidth } from '../lib/pageControls'
 // widget -- but a range slider is a range slider, and two implementations
 // would drift apart the first time one of them got a fix.
 import { DaysRange, DualRange, SingleRange, SteppedRange, sliderFormat } from './Sliders.jsx'
+import { optionLabeller } from '../lib/optionStats'
 
 const chip = 'rounded-lg border px-2.5 py-1 text-[11px] transition-all'
 const idle = 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -108,6 +109,7 @@ function OneControl({ control, value, rows, onChange, sized, dateOrder }) {
 
     case 'multi': {
       const all = controlOptions(control, rows, dateOrder, value)
+      const labelOf = optionLabeller(control, rows, dateOrder)
       const options = Number(control.maxChips) > 0 ? all.slice(0, Number(control.maxChips)) : all
       const hiddenChips = all.length - options.length
       const selected = value || []
@@ -121,12 +123,12 @@ function OneControl({ control, value, rows, onChange, sized, dateOrder }) {
               <button
                 key={opt}
                 onClick={() => onChange(on ? selected.filter((v) => v !== opt) : [...selected, opt])}
-                className={`max-w-[120px] truncate rounded-full border px-2 py-0.5 text-[10px] ${
+                className={`max-w-[150px] truncate rounded-full border px-2 py-0.5 text-[10px] ${
                   on ? 'border-indigo-400 bg-indigo-500 text-white' : idle
                 }`}
-                title={opt}
+                title={labelOf(opt)}
               >
-                {opt}
+                {labelOf(opt)}
               </button>
             )
           })}
@@ -305,6 +307,7 @@ function OneControl({ control, value, rows, onChange, sized, dateOrder }) {
     case 'select':
     default: {
       const options = controlOptions(control, rows, dateOrder, value)
+      const labelOf = optionLabeller(control, rows, dateOrder)
       return (
         <select
           value={value ?? '__ALL__'}
@@ -314,7 +317,7 @@ function OneControl({ control, value, rows, onChange, sized, dateOrder }) {
           <option value="__ALL__">{control.label}: All</option>
           {options.map((o) => (
             <option key={o} value={o}>
-              {o}
+              {labelOf(o)}
             </option>
           ))}
         </select>

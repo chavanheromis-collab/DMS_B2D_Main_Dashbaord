@@ -6,6 +6,7 @@ import { ANY_COLUMN, CONTROL_KINDS, controlMeta, controlNeedsColumn, searchColum
 import { DEFAULT_REDUCER, OPTION_SORTS, SORT_REDUCERS, sortsByColumn } from '../../lib/groupSort'
 import { Btn, Field, Select, TextInput, useWorkspaceCtx } from './ui.jsx'
 import ConditionBuilder from './ConditionBuilder.jsx'
+import OptionStatFields from './OptionStatFields.jsx'
 import LiveTextField from '../../components/LiveTextField.jsx'
 
 /**
@@ -125,6 +126,16 @@ export default function WidgetControlsEditor({ widget, cols, tabHeaders, set }) 
                     onChange={(v) => setControl({ bucket: v })}
                     options={DATE_BUCKETS}
                     className="w-44"
+                  />
+                )}
+
+                {/* A number beside each value -- see lib/optionStats.js. */}
+                {['select', 'multi'].includes(control.kind) && (
+                  <OptionStatFields
+                    value={control.optionStat}
+                    onChange={(optionStat) => setControl({ optionStat })}
+                    columns={cols}
+                    compact
                   />
                 )}
 

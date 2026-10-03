@@ -438,6 +438,20 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // What each person is using right now: activity/{uid} -- the page, the
+    // widget in focus, active / idle / away. One document per person,
+    // overwritten. Each person writes only their own, stamped by the
+    // server's clock (so "here now" cannot be faked from a wrong laptop
+    // clock); only an admin may read where colleagues are looking. See
+    // lib/liveActivity.js.
+    match /activity/{userId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isApproved() && isSelf(userId) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.at == request.time;
+      allow delete: if isAdmin();
+    }
+
     // Threshold alerts: alerts/{id}. Written by admins; checked, and their
     // state recorded, by the server (api/alerts.js, through the Admin SDK,
     // which these rules do not govern). The messages an alert sends are

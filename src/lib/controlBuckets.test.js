@@ -323,7 +323,8 @@ test('a wider menu shows the whole value rather than a longer truncation', () =>
   const at = bar.indexOf('{shown.map((opt) => (')
   assert.ok(at > 0)
   const list = bar.slice(at, at + 900)
-  assert.ok(list.includes('<span className="break-words">{opt}</span>'))
+  // Wrapped, and with its number when the admin asked for one.
+  assert.ok(list.includes('<span className="break-words">{labelOf(opt)}</span>'))
   assert.ok(!list.includes('<span className="truncate">{opt}</span>'))
 })
 

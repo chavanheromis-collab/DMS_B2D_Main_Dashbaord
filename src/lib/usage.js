@@ -65,11 +65,69 @@ export const splitWidgetKey = (key) => {
 
 /** An empty set of counts waiting to be written. */
 export function emptyPending() {
-  return { pages: {}, widgets: {} }
+  return { pages: {}, widgets: {}, hours: {}, devices: {}, actions: {}, loads: {} }
 }
 
 export function isEmptyPending(p) {
-  return !p || (Object.keys(p.pages || {}).length === 0 && Object.keys(p.widgets || {}).length === 0)
+  return (
+    !p ||
+    ['pages', 'widgets', 'hours', 'devices', 'actions', 'loads'].every((k) => Object.keys(p[k] || {}).length === 0)
+  )
+}
+
+// --- the richer record -------------------------------------------------------
+// Added to the same day document, so it costs no extra write:
+//
+//   hours    active seconds by hour of the day ("09": 340) -- when people
+//            actually use the dashboard, which is when data must be fresh
+//   devices  page views by kind of screen -- is the phone layout worth it
+//   actions  what people DO: a filter changed, a button pressed, a chart
+//            clicked into, a search, a download -- `pageId~kind~id`
+//   loads    how long each page took to fetch its data -- which pages are
+//            slow enough that people give up on them
+
+/** Something safe to use as part of a map key, whatever it was. */
+export const keyPart = (v) => String(v ?? '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || '_'
+
+export const ACTION_KINDS = ['control', 'button', 'drill', 'wcontrol', 'search', 'export']
+
+/** Active seconds in this hour of the day. */
+export function noteHour(pending, seconds, now = new Date()) {
+  const h = pad(now.getHours())
+  pending.hours[h] = (pending.hours[h] || 0) + seconds
+  return pending
+}
+
+/** What kind of screen this is: phone, tablet or desktop. */
+export function deviceKind(width, touch = false) {
+  const w = Number(width) || 0
+  if (w > 0 && w < 640) return 'phone'
+  if (touch && w < 1100) return 'tablet'
+  return 'desktop'
+}
+
+export function noteDevice(pending, kind) {
+  const k = ['phone', 'tablet', 'desktop'].includes(kind) ? kind : 'desktop'
+  pending.devices[k] = (pending.devices[k] || 0) + 1
+  return pending
+}
+
+/** One thing somebody did on a page. */
+export function noteAction(pending, pageId, kind, id = '') {
+  if (!pageId || !ACTION_KINDS.includes(kind)) return pending
+  const key = `${keyPart(pageId)}~${kind}~${keyPart(id)}`
+  pending.actions[key] = (pending.actions[key] || 0) + 1
+  return pending
+}
+
+/** A page's data arriving, and how long it took. Slow is over five seconds. */
+export const SLOW_LOAD_MS = 5000
+export function noteLoad(pending, pageId, ms) {
+  const n = Number(ms)
+  if (!pageId || !Number.isFinite(n) || n < 0 || n > 10 * 60 * 1000) return pending
+  const cur = pending.loads[pageId] || { n: 0, ms: 0, slow: 0 }
+  pending.loads[pageId] = { n: cur.n + 1, ms: cur.ms + Math.round(n), slow: cur.slow + (n > SLOW_LOAD_MS ? 1 : 0) }
+  return pending
 }
 
 /** Adds to one page's counts in place. */
@@ -109,7 +167,26 @@ export function usagePatch(pending, { uid, day, space, admin = false, now = new 
     if (c.used) entry.used = inc(c.used)
     if (Object.keys(entry).length) widgets[key] = entry
   }
-  return { uid, day, space: space || 'main', admin: admin === true, updatedAt: now.toISOString(), pages, widgets }
+  const counts = (map) => {
+    const out = {}
+    for (const [k, n] of Object.entries(map || {})) if (n) out[k] = inc(Math.round(n))
+    return out
+  }
+  const loads = {}
+  for (const [id, c] of Object.entries(pending?.loads || {})) {
+    if (!c?.n) continue
+    loads[id] = { n: inc(c.n), ms: inc(Math.round(c.ms)), ...(c.slow ? { slow: inc(c.slow) } : {}) }
+  }
+  const patch = { uid, day, space: space || 'main', admin: admin === true, updatedAt: now.toISOString(), pages, widgets }
+  // Only what has something in it: an empty map is still a field written.
+  const hours = counts(pending?.hours)
+  const devices = counts(pending?.devices)
+  const actions = counts(pending?.actions)
+  if (Object.keys(hours).length) patch.hours = hours
+  if (Object.keys(devices).length) patch.devices = devices
+  if (Object.keys(actions).length) patch.actions = actions
+  if (Object.keys(loads).length) patch.loads = loads
+  return patch
 }
 
 // --- reading it back --------------------------------------------------------

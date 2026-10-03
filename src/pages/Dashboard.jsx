@@ -49,6 +49,8 @@ import { rememberPage } from '../lib/lastPage'
 import { skipKey, skipNote, withoutControls } from '../lib/controlReach'
 import { isSameSelection, normalizeCrossFilter } from '../lib/crossFilter'
 import { hasLiveText, liveTabOf, renderLiveText, withLiveLabels } from '../lib/liveText'
+import { reportUsage } from '../lib/usageEvents'
+import { useLiveActivity } from '../hooks/useLiveActivity'
 import { READ_ONLY_MESSAGE, describeGrants, readViewAs, viewingAs, writeViewAs } from '../lib/viewAs'
 import { cleanRules, rowAccessDocId } from '../lib/rowAccess'
 import { ViewAsBanner, ViewAsButton } from '../components/ViewAsBar.jsx'
@@ -293,12 +295,24 @@ export default function Dashboard() {
   //
   // Skipped while the grants are still arriving, or everybody would be
   // bounced to the first dashboard for a moment on every load.
+  //
+  // While viewing as somebody, the dashboard stays the ADMIN's choice. It
+  // used to follow the person's grants, so viewing TATA as somebody who
+  // can only open HERO switched the page to HERO -- and remembered HERO as
+  // the admin's own dashboard afterwards. Now it stays put, and the page
+  // says plainly that they cannot open it.
+  const choosableSpaces = useMemo(
+    () => (viewing ? spacesForUser(spaces, allPages, null, realAdmin) : allowedSpaces),
+    [viewing, spaces, allPages, realAdmin, allowedSpaces]
+  )
   useEffect(() => {
-    if (allowedSpaces.length === 0) return
-    const asked = urlSpace && allowedSpaces.some((sp) => sp.id === urlSpace) ? urlSpace : spaceId
-    const next = activeSpace(asked, allowedSpaces)
+    if (choosableSpaces.length === 0) return
+    const asked = urlSpace && choosableSpaces.some((sp) => sp.id === urlSpace) ? urlSpace : spaceId
+    const next = activeSpace(asked, choosableSpaces)
     if (next !== spaceId) chooseSpace(next)
-  }, [spaceId, urlSpace, allowedSpaces, chooseSpace])
+  }, [spaceId, urlSpace, choosableSpaces, chooseSpace])
+  // Whether the person being viewed as can open this dashboard at all.
+  const viewedCanOpenSpace = !viewing || allowedSpaces.some((sp) => sp.id === spaceId)
 
   const [filterValues, setFilterValues] = useState({})
   const [activeButtonIds, setActiveButtonIds] = useState([])
@@ -364,7 +378,9 @@ export default function Dashboard() {
   const [phonePreview, setPhonePreview] = useState(false)
   // The element the widgets are drawn in, for the usage record: a click
   // or a scroll is traced back to its widget from here.
-  const usageRootRef = useRef(null)
+  // A callback ref, so the usage tracker hears when the canvas mounts --
+  // see useUsageTracker.
+  const [usageRoot, setUsageRoot] = useState(null)
 
   // What each widget currently measures, so the size boxes can show the
   // number a widget IS rather than an empty box.
@@ -1290,6 +1306,7 @@ export default function Dashboard() {
     // stated and every condition naming a tab. Ten widgets sent conditions
     // without saying so, and the page ignored them. See lib/crossFilter.js.
     const cf = normalizeCrossFilter(raw)
+    reportUsage('drill', cf.id)
     setCrossFilters((current) => {
       const existing = current.find((c) => c.id === cf.id)
       // Same id AND same selection means "clicking the thing that is already
@@ -1307,7 +1324,20 @@ export default function Dashboard() {
     })
   }
 
+  /** A page filter changed -- counted for the Usage report, then applied. */
+  function changeFilter(id, value) {
+    reportUsage('control', id)
+    setFilterValues((v) => ({ ...v, [id]: value }))
+  }
+
+  /** The page search -- counted once per search, not per keystroke. */
+  function searchPage(text) {
+    if (String(text || '').trim() && !String(search || '').trim()) reportUsage('search', 'page')
+    setSearch(text)
+  }
+
   function toggleButton(button) {
+    if (!activeButtonIds.includes(button.id)) reportUsage('button', button.id)
     setActiveButtonIds((current) => {
       const on = current.includes(button.id)
       if (on) return current.filter((id) => id !== button.id)
@@ -2210,13 +2240,13 @@ export default function Dashboard() {
             <ControlBar
             controls={liveControls}
             values={filterValues}
-            onChange={(id, value) => setFilterValues((v) => ({ ...v, [id]: value }))}
+            onChange={changeFilter}
             activeButtonIds={activeButtonIds}
             onToggleButton={toggleButton}
             onClearButtons={() => setActiveButtonIds([])}
             onReset={resetFilters}
             search={search}
-            onSearch={setSearch}
+            onSearch={searchPage}
             showSearch={!page?.hideSearch}
             views={views}
             onApplyView={applyView}
@@ -2378,7 +2408,14 @@ export default function Dashboard() {
       {/* Offered to a real admin whoever they are viewing as -- it is also
           the way to switch to somebody else. */}
       {realAdmin && (
-        <ViewAsButton current={viewing ? viewAsUid : null} onPick={pickViewAs} selfUid={user?.uid} />
+        <ViewAsButton
+          current={viewing ? viewAsUid : null}
+          onPick={pickViewAs}
+          selfUid={user?.uid}
+          // Only the people THIS dashboard is for -- see viewAsChoices.
+          pageIds={pages.map((p) => p.id)}
+          dashboardName={spaces.find((sp) => sp.id === spaceId)?.name || ''}
+        />
       )}
       {isAdmin && (
         <button
@@ -2499,12 +2536,40 @@ export default function Dashboard() {
   // Who opened this page, for how long, and which widgets they used -- for
   // the admin's Usage report. Not while a page is being edited, arranged,
   // designed or previewed: working on a page is not reading it.
+  // How long this page's data took to arrive, for the Usage report's
+  // "slow pages". From the moment loading starts to the moment it ends --
+  // a failed load is not a slow one, so it is not counted.
+  const loadStartedAt = useRef(null)
+  useEffect(() => {
+    if (loading) {
+      if (loadStartedAt.current === null) loadStartedAt.current = performance.now()
+      return
+    }
+    if (loadStartedAt.current === null) return
+    const ms = performance.now() - loadStartedAt.current
+    loadStartedAt.current = null
+    if (!error && pageId) reportUsage('load', pageId, { ms })
+  }, [loading, error, pageId])
+
   useUsageTracker({
     pageId: page?.id,
     space: spaceId,
     enabled: !editing && !arranging && !designing && !phonePreview && !viewing,
-    rootRef: usageRootRef,
+    root: usageRoot,
     widgetIds: view.widgets.map((w) => w.id).join(','),
+  })
+
+  // Where this person is right now -- the page and the widget in focus --
+  // for the admin's "Live now". See lib/liveActivity.js.
+  const activityTitles = useMemo(() => Object.fromEntries(view.widgets.map((w) => [w.id, w.title || w.type || ''])), [view.widgets])
+  useLiveActivity({
+    pageId: page?.id,
+    pageName: page?.name || '',
+    space: spaceId,
+    spaceName: spaces.find((sp) => sp.id === spaceId)?.name || '',
+    mode: viewing ? 'view-as' : editing || arranging || designing ? 'editing' : 'viewing',
+    titles: activityTitles,
+    root: usageRoot,
   })
 
   /** Start, switch or stop viewing as somebody. Leaves every editing mode. */
@@ -2687,12 +2752,13 @@ export default function Dashboard() {
                     values={myValues}
                     rows={preControl}
                     dateOrder={dateOrder}
-                    onChange={(controlId, value) =>
+                    onChange={(controlId, value) => {
+                      reportUsage('wcontrol', widget.id)
                       setControlValues((all) => ({
                         ...all,
                         [widget.id]: { ...(all[widget.id] || {}), [controlId]: value },
                       }))
-                    }
+                    }}
                     onReset={() =>
                       setControlValues((all) => ({ ...all, [widget.id]: initialControlValues(myControls) }))
                     }
@@ -3061,7 +3127,7 @@ export default function Dashboard() {
                             // both on screen at once.
                             controls={liveControls}
                             values={filterValues}
-                            onChange={(id, value) => setFilterValues((v) => ({ ...v, [id]: value }))}
+                            onChange={changeFilter}
                             tabsData={dataByLabel}
                             optionRows={optionRowsByControl}
                             dateOrder={dateOrder}
@@ -3524,10 +3590,18 @@ export default function Dashboard() {
         {!wsLoading && page && !canView && (
           <div className="card py-10 text-center text-slate-400">
             {viewing ? (
-              <>
-                🔒 <strong>{viewAsDoc.name || viewAsDoc.email}</strong> cannot open <strong>{page.name}</strong>. Grant it
-                under Users &amp; Access.
-              </>
+              viewedCanOpenSpace ? (
+                <>
+                  🔒 <strong>{viewAsDoc.name || viewAsDoc.email}</strong> cannot open <strong>{page.name}</strong>. Grant
+                  it under Users &amp; Access.
+                </>
+              ) : (
+                <>
+                  🔒 <strong>{viewAsDoc.name || viewAsDoc.email}</strong> cannot open the{' '}
+                  <strong>{spaces.find((sp) => sp.id === spaceId)?.name || 'this'}</strong> dashboard at all — no page in
+                  it is granted to them. Grant pages under Users &amp; Access, or stop viewing.
+                </>
+              )
             ) : (
               <>
                 🔒 You don’t have access to <strong>{page.name}</strong> yet. Ask an admin to grant it.
@@ -3736,7 +3810,7 @@ export default function Dashboard() {
               </p>
             )}
             <div
-              ref={usageRootRef}
+              ref={setUsageRoot}
               className={
                 phonePreview
                   ? 'phone-frame mx-auto max-w-full overflow-hidden rounded-[32px] border-[8px] border-slate-800 bg-slate-50 p-2 shadow-2xl'

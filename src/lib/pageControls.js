@@ -4,6 +4,7 @@ import { holdsState, isActionButton, isFilterButton } from './buttonActions.js'
 import { bucketedValues, groupKey, groupSortKey, shownValue } from './dataUtils.js'
 import { applyFilters, filterIsActive } from './filterEngine.js'
 import { DEFAULT_REDUCER, byKey, sortsByColumn } from './groupSort.js'
+import { optionStats, sortByStat } from './optionStats.js'
 
 // ---------------------------------------------------------------------
 // Page controls — one list, every kind
@@ -197,7 +198,9 @@ export function controlOptions(control, rows, dateOrder = 'DMY', selected) {
   // sorted list and sorting a filtered one give the same list in the same
   // order, for every sort here. This way round because the sort may have to
   // read the rows behind each value, and the narrowing is a set lookup.
-  const ordered = limitToPicked(orderOptions(options, control, rows, dateOrder), control)
+  // ...and then, when the admin asked, by the number shown beside each value
+  // -- biggest branch first. See lib/optionStats.js.
+  const ordered = sortByStat(limitToPicked(orderOptions(options, control, rows, dateOrder), control), optionStats(control, rows, dateOrder))
 
   // A value that is CURRENTLY SELECTED always stays on the list, even after
   // the other filters have narrowed it out of existence. Without this rule,

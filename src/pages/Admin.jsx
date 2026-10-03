@@ -434,7 +434,7 @@ export default function Admin() {
 
           {section === 'rowaccess' && <RowAccessPanel />}
           {section === 'alerts' && <AlertsPanel />}
-          {section === 'usage' && <UsagePanel pages={pages} />}
+          {section === 'usage' && <UsagePanel pages={pages} allPages={allPages} spaces={spaces} />}
 
           {section === 'spaces' && <SpacesPanel pages={allPages} sources={allSources} />}
           {section === 'entrance' && <EntrancePanel />}

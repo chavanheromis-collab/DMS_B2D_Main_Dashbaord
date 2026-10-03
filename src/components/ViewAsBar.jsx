@@ -1,16 +1,46 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, ScanEye, Search, X } from 'lucide-react'
+import { collection, getDocs, query as fsQuery, where } from 'firebase/firestore'
+import { db } from '../firebase'
 import { usePeople } from '../hooks/useMessages'
+import { uidsWithAccess, viewAsChoices } from '../lib/viewAs'
 
 /**
  * The "View as" button for the page header: pick a person, and the page
  * is drawn as they see it. See lib/viewAs.js.
  */
-export function ViewAsButton({ current, onPick, selfUid }) {
+export function ViewAsButton({ current, onPick, selfUid, pageIds = [], dashboardName = '' }) {
   const { people } = usePeople()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  // Who can open THIS dashboard: anybody granted at least one of its pages.
+  // Read when the list opens -- grants change while the page is up, and a
+  // list that was right an hour ago is the wrong list to check access by.
+  // Admin-only, which this button is (firestore.rules lets an admin list
+  // `access`). `null` until it has arrived.
+  const [allowed, setAllowed] = useState(null)
+  const [grantError, setGrantError] = useState('')
+  const pagesKey = [...new Set(pageIds)].sort().join('|')
+  useEffect(() => {
+    if (!open) return undefined
+    let live = true
+    setGrantError('')
+    getDocs(fsQuery(collection(db, 'access'), where('canView', '==', true)))
+      .then((snap) => {
+        if (!live) return
+        const grants = snap.docs.map((d) => ({ id: d.id, canView: d.data()?.canView }))
+        setAllowed(uidsWithAccess(grants, pagesKey ? pagesKey.split('|') : []))
+      })
+      .catch((e) => {
+        if (!live) return
+        setGrantError(e?.message || 'Could not read who has access')
+        setAllowed(new Set())
+      })
+    return () => {
+      live = false
+    }
+  }, [open, pagesKey])
   const box = useRef(null)
   const panel = useRef(null)
   // Where the list is drawn, in the window. It is PORTALLED to <body>:
@@ -53,13 +83,11 @@ export function ViewAsButton({ current, onPick, selfUid }) {
   }, [open])
 
   // Not admins -- they see everything, which is not a view worth checking --
-  // and not yourself.
-  const choices = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return people
-      .filter((p) => p.id !== selfUid && p.role !== 'admin')
-      .filter((p) => !q || `${p.name || ''} ${p.email || ''} ${p.jobRole || ''}`.toLowerCase().includes(q))
-  }, [people, query, selfUid])
+  // not yourself, and only people who can open this dashboard.
+  const choices = useMemo(
+    () => viewAsChoices(people, { selfUid, allowed, query }),
+    [people, query, selfUid, allowed]
+  )
 
   return (
     <div ref={box} className="relative">
@@ -80,8 +108,9 @@ export function ViewAsButton({ current, onPick, selfUid }) {
           style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: `calc(100vh - ${Math.round(pos.top) + 12}px)`, overflowY: 'auto' }}
         >
           <p className="px-1 pb-1.5 text-[11px] leading-snug text-slate-500">
-            See the dashboard as this person does — their pages, rows, hidden widgets and rights. Nothing can be
-            changed while viewing.
+            See {dashboardName ? <strong>{dashboardName}</strong> : 'this dashboard'} as this person does — their
+            pages, rows, hidden widgets and rights. Only people who can open it are listed. Nothing can be changed
+            while viewing.
           </p>
           <div className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1">
             <Search size={12} className="shrink-0 text-slate-400" />
@@ -94,7 +123,19 @@ export function ViewAsButton({ current, onPick, selfUid }) {
             />
           </div>
           <div className="max-h-64 overflow-y-auto">
-            {choices.length === 0 && <p className="px-2 py-3 text-center text-[11px] text-slate-400">Nobody to show.</p>}
+            {allowed === null ? (
+              <p className="px-2 py-3 text-center text-[11px] text-slate-400">Checking who can open this dashboard…</p>
+            ) : grantError ? (
+              <p className="px-2 py-3 text-center text-[11px] text-rose-500">{grantError}</p>
+            ) : (
+              choices.length === 0 && (
+                <p className="px-2 py-3 text-center text-[11px] text-slate-400">
+                  {query.trim()
+                    ? 'Nobody with access matches that.'
+                    : 'Nobody else can open this dashboard yet. Grant pages under Users & Access.'}
+                </p>
+              )
+            )}
             {choices.map((p) => (
               <button
                 key={p.id}

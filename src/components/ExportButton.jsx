@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react'
+import { reportUsage } from '../lib/usageEvents'
 import { exportRowsAsCsv } from '../lib/csv.js'
 
 /**
@@ -18,6 +19,8 @@ export default function ExportButton({ name, rows, columns, count, label = 'CSV'
   function run() {
     const data = typeof rows === 'function' ? rows() : rows
     if (!data?.length) return
+    // Counted for the Usage report: which downloads people actually take.
+    reportUsage('export', name)
     const cols = typeof columns === 'function' ? columns() : columns
     exportRowsAsCsv(name, data, cols)
   }

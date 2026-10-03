@@ -1,6 +1,7 @@
 import { CheckCheck, FilterX } from 'lucide-react'
 
 import { controlMode, controlOptions, isButton, visibleChips } from '../../lib/pageControls'
+import { optionLabeller } from '../../lib/optionStats'
 
 /**
  * The page's filters, as a panel of buttons on the canvas.
@@ -104,6 +105,7 @@ function FilterGroup({ control, value, rows, columns, showSelectAll, onChange, d
   )
   const selected = multi ? value || [] : value ? [value] : []
   const all = selected.length > 0 && multi && selected.length >= options.length
+  const labelOf = optionLabeller(control, rows, dateOrder)
 
   function toggle(option) {
     if (!multi) {
@@ -156,9 +158,9 @@ function FilterGroup({ control, value, rows, columns, showSelectAll, onChange, d
                     ? 'border-transparent bg-[var(--card-accent,#4F46E5)] text-white shadow-sm'
                     : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                 }`}
-                title={option}
+                title={labelOf(option)}
               >
-                {option}
+                {labelOf(option)}
               </button>
             )
           })}

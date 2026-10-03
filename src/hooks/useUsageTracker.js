@@ -7,13 +7,19 @@ import {
   IDLE_AFTER_MS,
   USAGE,
   dayKey,
+  deviceKind,
   emptyPending,
   isEmptyPending,
+  noteAction,
+  noteDevice,
+  noteHour,
+  noteLoad,
   notePage,
   noteWidget,
   usageDocId,
   usagePatch,
 } from '../lib/usage'
+import { USAGE_EVENT } from '../lib/usageEvents'
 
 /** How long a widget must be on screen to count as seen. */
 const SEEN_AFTER_MS = 1000
@@ -35,7 +41,13 @@ const TICK_MS = 5000
  * with one merge a minute (and once more when the tab is hidden or
  * closed); a write that fails is dropped, not retried in a loop.
  */
-export function useUsageTracker({ pageId, space, enabled = true, rootRef, widgetIds = '' }) {
+export function useUsageTracker({ pageId, space, enabled = true, root: rootEl = null, rootRef, widgetIds = '' }) {
+  // The element itself, not only a ref to it. The page mounts it only once
+  // access and data are known -- after this hook has first run -- and an
+  // effect keyed on a ref never hears that it was filled, so the "seen" and
+  // "used" listeners never attached on most visits. Handed the element (a
+  // callback ref on the page), the effects run again the moment it exists.
+  const root = rootEl || rootRef?.current || null
   const { user, userDoc } = useAuth()
   const uid = user?.uid
   const approved = userDoc?.role === 'admin' || userDoc?.status === 'active'
@@ -76,6 +88,11 @@ export function useUsageTracker({ pageId, space, enabled = true, rootRef, widget
   useEffect(() => {
     if (!on) return undefined
     notePage(pending.current, pageId, { views: 1 })
+    // On what kind of screen -- see lib/usage.js.
+    noteDevice(
+      pending.current,
+      deviceKind(window.innerWidth, typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+    )
     lastActive.current = Date.now()
     seenThisVisit.current = { pageId, ids: new Set() }
 
@@ -89,6 +106,8 @@ export function useUsageTracker({ pageId, space, enabled = true, rootRef, widget
       if (document.visibilityState !== 'visible') return
       if (Date.now() - lastActive.current > IDLE_AFTER_MS) return
       notePage(pending.current, pageId, { seconds: TICK_MS / 1000 })
+      // ...and in which hour of the day, for the when-do-people-use-it map.
+      noteHour(pending.current, TICK_MS / 1000)
     }, TICK_MS)
 
     return () => {
@@ -97,9 +116,22 @@ export function useUsageTracker({ pageId, space, enabled = true, rootRef, widget
     }
   }, [on, pageId])
 
+  // What somebody DID: a filter, a button, a chart clicked into, a search,
+  // a download, and how long the page's data took. Announced by whatever
+  // did it -- see lib/usageEvents.js.
+  useEffect(() => {
+    if (!on) return undefined
+    const heard = (event) => {
+      const { kind, id, ms } = event.detail || {}
+      if (kind === 'load') noteLoad(pending.current, pageId, ms)
+      else noteAction(pending.current, pageId, kind, id)
+    }
+    window.addEventListener(USAGE_EVENT, heard)
+    return () => window.removeEventListener(USAGE_EVENT, heard)
+  }, [on, pageId])
+
   // A widget used: a press or a key inside it.
   useEffect(() => {
-    const root = rootRef?.current
     if (!on || !root) return undefined
     const used = (event) => {
       const id = event.target?.closest?.('[data-widget-id]')?.getAttribute('data-widget-id')
@@ -111,11 +143,10 @@ export function useUsageTracker({ pageId, space, enabled = true, rootRef, widget
       root.removeEventListener('pointerdown', used, true)
       root.removeEventListener('keydown', used, true)
     }
-  }, [on, pageId, rootRef])
+  }, [on, pageId, root])
 
   // A widget seen: on screen for a second, once per visit.
   useEffect(() => {
-    const root = rootRef?.current
     if (!on || !root || typeof IntersectionObserver === 'undefined') return undefined
     if (seenThisVisit.current.pageId !== pageId) seenThisVisit.current = { pageId, ids: new Set() }
     const seen = seenThisVisit.current.ids
@@ -125,7 +156,14 @@ export function useUsageTracker({ pageId, space, enabled = true, rootRef, widget
         for (const entry of entries) {
           const id = entry.target.getAttribute('data-widget-id')
           if (!id || seen.has(id)) continue
-          if (entry.isIntersecting) {
+          // Mostly on screen -- or, for a widget taller than the screen
+          // (a long table), filling most of it. A 40%-of-the-widget rule
+          // alone meant a tall table could never count as seen at all.
+          const view = typeof window !== 'undefined' ? window.innerHeight || 0 : 0
+          const inView =
+            entry.isIntersecting &&
+            (entry.intersectionRatio >= 0.4 || (view > 0 && entry.intersectionRect.height >= view * 0.4))
+          if (inView) {
             if (!timers.has(id)) {
               timers.set(
                 id,
@@ -143,13 +181,25 @@ export function useUsageTracker({ pageId, space, enabled = true, rootRef, widget
           }
         }
       },
-      { threshold: 0.4 }
+      { threshold: [0, 0.1, 0.25, 0.4, 0.6] }
     )
-    for (const el of root.querySelectorAll('[data-widget-id]')) observer.observe(el)
+    const watch = (scope) => {
+      if (scope?.matches?.('[data-widget-id]')) observer.observe(scope)
+      for (const el of scope?.querySelectorAll?.('[data-widget-id]') || []) observer.observe(el)
+    }
+    watch(root)
+    // Widgets are drawn when their data arrives, well after the page itself
+    // -- watched as they appear, not only as they were on the first frame.
+    const added = typeof MutationObserver === 'undefined'
+      ? null
+      : new MutationObserver((records) => {
+          for (const r of records) for (const node of r.addedNodes) if (node.nodeType === 1) watch(node)
+        })
+    added?.observe(root, { childList: true, subtree: true })
     return () => {
       observer.disconnect()
+      added?.disconnect()
       for (const t of timers.values()) clearTimeout(t)
     }
-    // `widgetIds` so widgets that arrive after the first render are watched too.
-  }, [on, pageId, rootRef, widgetIds])
+  }, [on, pageId, root, widgetIds])
 }

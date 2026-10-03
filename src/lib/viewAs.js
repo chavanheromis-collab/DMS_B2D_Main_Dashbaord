@@ -110,3 +110,53 @@ export function describeGrants(access, { person, rules = [], labelFor = (r) => r
   if (ops.length) lines.push(`Whole rows: ${ops.map(([ref, list]) => `${labelFor(ref)} (${list.join(', ')})`).join(' · ')}`)
   return lines
 }
+
+// ---------------------------------------------------------------------
+// Who can be viewed as, here
+// ---------------------------------------------------------------------
+// The picker offered everybody in the account. On the TATA dashboard that
+// listed people who can only open HERO -- and picking one of them threw
+// the admin out of TATA, because the page then went looking for a
+// dashboard THEY could open. The list is now the people this dashboard is
+// actually for.
+
+/**
+ * The person and the page a grant is about, from its id `{uid}_{pageId}`.
+ * A Firebase uid has no underscore in it; a page id may, so the split is at
+ * the FIRST one.
+ */
+export function parseAccessId(id) {
+  const s = String(id || '')
+  const at = s.indexOf('_')
+  if (at <= 0 || at === s.length - 1) return null
+  return { uid: s.slice(0, at), pageId: s.slice(at + 1) }
+}
+
+/**
+ * The uids that can open at least one of these pages -- which is what
+ * being able to open a dashboard means (see spacesForUser in lib/spaces.js).
+ * `grants` is `[{ id, canView }]`.
+ */
+export function uidsWithAccess(grants, pageIds) {
+  const pages = new Set(pageIds || [])
+  const out = new Set()
+  for (const g of grants || []) {
+    if (!g?.canView) continue
+    const parsed = parseAccessId(g.id)
+    if (parsed && pages.has(parsed.pageId)) out.add(parsed.uid)
+  }
+  return out
+}
+
+/**
+ * The people an admin may view this dashboard as: not themselves, not
+ * other admins (they see everything), and only those who can open it.
+ * `allowed` null means "not known yet" -- nobody is offered on a guess.
+ */
+export function viewAsChoices(people, { selfUid, allowed, query = '' } = {}) {
+  if (!(allowed instanceof Set)) return []
+  const q = String(query || '').trim().toLowerCase()
+  return (people || [])
+    .filter((p) => p && p.id !== selfUid && p.role !== 'admin' && allowed.has(p.id))
+    .filter((p) => !q || `${p.name || ''} ${p.email || ''} ${p.jobRole || ''}`.toLowerCase().includes(q))
+}

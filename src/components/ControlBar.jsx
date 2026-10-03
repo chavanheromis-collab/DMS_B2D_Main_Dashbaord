@@ -27,9 +27,10 @@ import {
 import { DaysRange, DualRange, SingleRange, SteppedRange, sliderFormat } from './Sliders.jsx'
 import WidgetPaint from './WidgetPaint.jsx'
 import { styleClass, styleVars } from '../lib/widgetStyle'
+import { optionLabeller } from '../lib/optionStats'
 
 /** Multi-choice dropdown with its own search, for columns with many values. */
-function MultiSelect({ control, value, options, onChange, fill = '' }) {
+function MultiSelect({ control, value, options, onChange, fill = '', labelOf = (v) => v }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef(null)
@@ -91,7 +92,7 @@ function MultiSelect({ control, value, options, onChange, fill = '' }) {
                 {/* Wrapped rather than truncated: a wider menu was asked
                     for so the whole value could be read, and cutting it off
                     at the new edge would have missed the point. */}
-                <span className="break-words">{opt}</span>
+                <span className="break-words">{labelOf(opt)}</span>
               </label>
             ))}
             {shown.length === 0 && <p className="py-2 text-center text-xs text-slate-300">No options</p>}
@@ -418,6 +419,7 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
         options={controlOptions(control, listRows, dateOrder, value)}
         onChange={onChange}
         fill={fill}
+        labelOf={optionLabeller(control, listRows, dateOrder)}
       />
     )
   }
@@ -425,6 +427,7 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
   if (control.kind === 'chips') {
     const selected = value || []
     const { shown, hidden } = visibleChips(controlOptions(control, listRows, dateOrder, value), control.maxChips)
+    const labelOf = optionLabeller(control, listRows, dateOrder)
     return (
       // Every value, and the row scrolls rather than pushing the rest of the
       // bar off the page. A control with ninety values is a real thing; a
@@ -437,12 +440,12 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
             <button
               key={opt}
               onClick={() => onChange(on ? selected.filter((v) => v !== opt) : [...selected, opt])}
-              className={`max-w-[140px] truncate rounded-full border px-2 py-1 text-[11px] transition-all ${
+              className={`max-w-[160px] truncate rounded-full border px-2 py-1 text-[11px] transition-all ${
                 on ? 'border-indigo-400 bg-indigo-500 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
-              title={opt}
+              title={labelOf(opt)}
             >
-              {opt}
+              {labelOf(opt)}
             </button>
           )
         })}
@@ -538,11 +541,14 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
       }`}
     >
       <option value="__ALL__">{control.label}: All</option>
-      {controlOptions(control, listRows, dateOrder, value).map((opt) => (
-        <option key={opt} value={opt}>
-          {opt}
-        </option>
-      ))}
+      {(() => {
+        const labelOf = optionLabeller(control, listRows, dateOrder)
+        return controlOptions(control, listRows, dateOrder, value).map((opt) => (
+          <option key={opt} value={opt}>
+            {labelOf(opt)}
+          </option>
+        ))
+      })()}
     </select>
   )
 }

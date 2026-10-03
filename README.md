@@ -4568,7 +4568,7 @@ dropped.
 
 ## Deploying to Vercel from GitHub
 
-### 1. Push to GitHub
+### 1. Push to GitHub+
 
 ```bash
 git init                       # if the repo isn't one yet

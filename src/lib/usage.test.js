@@ -105,7 +105,9 @@ import path from 'node:path'
 test('nothing is recorded while a page is being worked on', () => {
   const dash = fs.readFileSync(path.join(process.cwd(), 'src/pages/Dashboard.jsx'), 'utf8')
   assert.ok(dash.includes('enabled: !editing && !arranging && !designing && !phonePreview'))
-  assert.ok(dash.includes('ref={usageRootRef}'))
+  // A callback ref: the tracker must hear when the canvas mounts.
+  assert.ok(dash.includes('ref={setUsageRoot}'))
+  assert.ok(dash.includes('root: usageRoot,'))
 })
 
 test('the usage record is admins-only to read, and each person writes only their own', () => {

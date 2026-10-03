@@ -475,10 +475,13 @@ test('nothing is left behind wiring a switcher that is gone', () => {
 
 test('a dashboard nobody can open is not the one they land in', () => {
   const dash = src('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('const next = activeSpace(asked, allowedSpaces)'))
+  // Outside "view as" the dashboards to choose from ARE the allowed ones;
+  // while viewing, the admin's own (see viewAsDashboard.test.js).
+  assert.ok(dash.includes('(viewing ? spacesForUser(spaces, allPages, null, realAdmin) : allowedSpaces)'))
+  assert.ok(dash.includes('const next = activeSpace(asked, choosableSpaces)'))
   // Skipped while grants are still arriving, or everybody is bounced to
   // the first dashboard for a moment on every load.
-  assert.ok(dash.includes('if (allowedSpaces.length === 0) return'))
+  assert.ok(dash.includes('if (choosableSpaces.length === 0) return'))
 })
 
 test('the rules let an approved user read the names, and only an admin write them', () => {
@@ -505,7 +508,7 @@ test('a page link opens the dashboard that page is in, over what was remembered'
   assert.ok(dash.includes('const urlSpace = useMemo(() => spaceForPage(allPages, pageId), [allPages, pageId])'))
   assert.ok(
     dash.includes(
-      'const asked = urlSpace && allowedSpaces.some((sp) => sp.id === urlSpace) ? urlSpace : spaceId'
+      'const asked = urlSpace && choosableSpaces.some((sp) => sp.id === urlSpace) ? urlSpace : spaceId'
     )
   )
 })
@@ -513,7 +516,10 @@ test('a page link opens the dashboard that page is in, over what was remembered'
 test('...but a link to a dashboard they cannot open is not a way in', () => {
   // The link says which dashboard is being asked for, never who may see it.
   const dash = src('src/pages/Dashboard.jsx')
-  assert.ok(dash.includes('const next = activeSpace(asked, allowedSpaces)'))
+  // Outside "view as" the dashboards to choose from ARE the allowed ones;
+  // while viewing, the admin's own (see viewAsDashboard.test.js).
+  assert.ok(dash.includes('(viewing ? spacesForUser(spaces, allPages, null, realAdmin) : allowedSpaces)'))
+  assert.ok(dash.includes('const next = activeSpace(asked, choosableSpaces)'))
   const app = src('src/App.jsx')
   assert.ok(app.includes('<ProtectedRoute> <SpaceLink /> </ProtectedRoute>'))
 })

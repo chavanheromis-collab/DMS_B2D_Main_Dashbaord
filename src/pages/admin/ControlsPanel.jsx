@@ -56,6 +56,7 @@ import {
 import LiveTextField from '../../components/LiveTextField.jsx'
 import { BUTTON_ACTIONS, actionMeta, actionProblem, buttonAction, holdsState } from '../../lib/buttonActions'
 import ConditionBuilder from './ConditionBuilder.jsx'
+import OptionStatFields from './OptionStatFields.jsx'
 import MultiValuePicker from '../../components/MultiValuePicker.jsx'
 import { joinValues } from '../../lib/multiValue'
 import VisibilityEditor from './VisibilityEditor.jsx'
@@ -766,6 +767,15 @@ export default function ControlsPanel({
                           options={VALUE_SOURCES}
                         />
                       </Field>
+                    )}
+                    {/* A number beside each value -- "Pune (412)". See
+                        lib/optionStats.js. */}
+                    {['select', 'multi', 'chips'].includes(control.kind) && (
+                      <OptionStatFields
+                        value={control.optionStat}
+                        onChange={(optionStat) => set({ optionStat })}
+                        columns={cols}
+                      />
                     )}
                     {['select', 'multi', 'chips'].includes(control.kind) && (
                       <Field label="Order values by" className="w-52">

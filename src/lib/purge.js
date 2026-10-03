@@ -158,7 +158,8 @@ export function userPurgePlan(uid, snap = {}) {
   const plan = newPlan()
   const { access = [], prefs = [], messages = [], calls = [], notes = [], usage = [], alerts = [] } = snap
 
-  plan.deletes.push(`users/${uid}`, `presence/${uid}`, `noteReach/${uid}`)
+  // ...and where they were last seen working -- see lib/liveActivity.js.
+  plan.deletes.push(`users/${uid}`, `presence/${uid}`, `noteReach/${uid}`, `activity/${uid}`)
 
   // Their record of which pages they opened -- see lib/usage.js.
   for (const doc of usage) {
