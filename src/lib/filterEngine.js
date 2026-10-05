@@ -19,6 +19,7 @@ import {
   registerFilterTester,
   rowInNamedFilter,
 } from './namedFilters.js'
+import { matchesGroupToken } from './groupToken.js'
 
 // ---------------------------------------------------------------------
 // How filtering works across a multi-tab page
@@ -305,13 +306,18 @@ function matchesFilterValue(row, column, filter, value, dateOrder) {
   const asShown = () => shownValue(row, filter, dateOrder, column)
 
   switch (filter.kind) {
-    case 'select':
+    case 'select': {
+      // A heading picked: every value under it. See lib/groupToken.js.
+      const inGroup = matchesGroupToken(row, filter, value)
+      if (inGroup !== null) return inGroup
       return asShown() === String(value).trim()
+    }
 
     case 'multi':
     case 'chips': {
       const wanted = new Set(value.map((v) => String(v).trim()))
-      return wanted.has(asShown())
+      if (wanted.has(asShown())) return true
+      return value.some((v) => matchesGroupToken(row, filter, v) === true)
     }
 
     case 'text':

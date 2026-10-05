@@ -1,5 +1,6 @@
 import { isBlank, shownValue, toDate, toNumber, startOfDay, endOfDay, fromDateInput } from './dataUtils.js'
 import { filterFitsTab, matchesConditions } from './filterEngine.js'
+import { isGroupToken, matchesGroupToken } from './groupToken.js'
 
 // ---------------------------------------------------------------------
 // Per-widget controls
@@ -242,7 +243,7 @@ function applyOne(rows, control, value, dateOrder) {
       const wanted = new Set(value.map((v) => String(v).trim()))
       // Bucketed, the control lists "2026" rather than four hundred dates,
       // so what it compares against is the bucket, not the cell.
-      return rows.filter((row) => wanted.has(shown(row)))
+      return rows.filter((row) => wanted.has(shown(row)) || value.some((v) => matchesGroupToken(row, control, v) === true))
     }
 
     case 'search':
@@ -302,6 +303,8 @@ function applyOne(rows, control, value, dateOrder) {
 
     case 'select':
     default:
+      // A heading picked: every value under it. See lib/groupToken.js.
+      if (isGroupToken(value)) return rows.filter((row) => matchesGroupToken(row, control, value) === true)
       return rows.filter((row) => shown(row) === String(value).trim())
   }
 }

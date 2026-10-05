@@ -259,7 +259,9 @@ test('the page draws every widget in its theme, and the chart colours on the dra
   const dash = read('pages/Dashboard.jsx')
   assert.ok(dash.includes('? styleWithLook(widget.style, look, lookState.themeForce)'))
   // After the widget's own accent, so that counts as the widget's colour.
-  assert.ok(dash.includes('look ? withLookPalette(withOwnAccent(w), look, lookState.themeForce) : withOwnAccent(w)'))
+  // ...with its own controls made effective too (see lib/optionGroups.js).
+  assert.ok(dash.includes('const own = withEffectiveControls(withOwnAccent(w))'))
+  assert.ok(dash.includes('return look ? withLookPalette(own, look, lookState.themeForce) : own'))
 })
 
 test('a theme is tried live and saved with the design, as values', () => {

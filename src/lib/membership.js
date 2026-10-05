@@ -235,3 +235,46 @@ export function filterPagesFor(pages, spaces, spaceId) {
 export function sharesAllFilters(space) {
   return !Array.isArray(space?.filtersFrom)
 }
+
+/**
+ * The people of ONE dashboard, for reports about it -- who should be
+ * counted, listed as "never opened it", or shown as online in it.
+ *
+ * Somebody belongs here if they are placed here or hold a page here.
+ * Account admins can open every dashboard, but a report about the TATA
+ * dashboard should list the admins it is SHARED with, not every admin of
+ * the account: an admin placed in other dashboards only is not one of its
+ * people. An admin nobody ever placed (`spaces` never set -- an account
+ * from before per-dashboard people) still belongs everywhere, as before.
+ *
+ * `grantedOf(uid)` is the set of dashboards their page grants reach.
+ */
+export function peopleOfDashboard(users, spaceId, grantedOf = () => null) {
+  const want = spaceId || DEFAULT_SPACE
+  return (users || []).filter((u) => {
+    if (!u) return false
+    const placed = memberSpaces(u)
+    const granted = grantedOf(u.id)
+    if (placed?.includes(want) || granted?.has(want)) return true
+    return isAccountAdmin(u) && placed === null
+  })
+}
+
+/**
+ * Dashboards each person's page grants reach: `{ uid: Set(spaceId) }`.
+ * `grants` are `[{ id: '{uid}_{pageId}', canView }]`, `pages` every page.
+ */
+export function grantedSpacesByUser(grants, pages) {
+  const spaceOfPage = new Map((pages || []).map((p) => [p.id, spaceOf(p)]))
+  const out = {}
+  for (const g of grants || []) {
+    if (!g?.canView) continue
+    const id = String(g.id || '')
+    const at = id.indexOf('_')
+    if (at <= 0) continue
+    const space = spaceOfPage.get(id.slice(at + 1))
+    if (!space) continue
+    ;(out[id.slice(0, at)] ||= new Set()).add(space)
+  }
+  return out
+}

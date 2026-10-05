@@ -5,6 +5,7 @@ import { bucketedValues, groupKey, groupSortKey, shownValue } from './dataUtils.
 import { applyFilters, filterIsActive } from './filterEngine.js'
 import { DEFAULT_REDUCER, byKey, sortsByColumn } from './groupSort.js'
 import { optionStats, sortByStat } from './optionStats.js'
+import { isGroupToken } from './groupToken.js'
 
 // ---------------------------------------------------------------------
 // Page controls — one list, every kind
@@ -85,7 +86,9 @@ export const isButton = (control) => control?.kind === 'button'
  * page written last year -- has to learn a second shape.
  */
 export function controlColumns(control) {
-  const many = (control?.columns || []).filter(Boolean)
+  // Each column once. A list saved with the first column in it twice --
+  // ["Variant", "Variant", "Color"] -- read every value as "Disc-Disc-Red".
+  const many = [...new Set((control?.columns || []).filter(Boolean))]
   const single = control?.column ? [control.column] : []
   if (!many.length) return single
 
@@ -209,7 +212,9 @@ export function controlOptions(control, rows, dateOrder = 'DMY', selected) {
   // no way to undo what emptied it.
   const kept = (Array.isArray(selected) ? selected : selected ? [selected] : [])
     .map((v) => String(v).trim())
-    .filter((v) => v && !ordered.includes(v))
+    // A picked HEADING is drawn as its heading's "All …" entry, not as a
+    // stray value at the bottom. See lib/groupToken.js.
+    .filter((v) => v && !ordered.includes(v) && !isGroupToken(v))
 
   return kept.length ? [...ordered, ...kept] : ordered
 }

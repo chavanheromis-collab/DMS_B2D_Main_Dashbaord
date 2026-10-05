@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, ChevronDown, Paintbrush, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react'
 
 import { filterIsActive } from '../lib/filterEngine'
@@ -28,9 +28,10 @@ import { DaysRange, DualRange, SingleRange, SteppedRange, sliderFormat } from '.
 import WidgetPaint from './WidgetPaint.jsx'
 import { styleClass, styleVars } from '../lib/widgetStyle'
 import { optionLabeller } from '../lib/optionStats'
+import { headedGroups, headingOn, toggleHeading } from '../lib/optionGroups'
 
 /** Multi-choice dropdown with its own search, for columns with many values. */
-function MultiSelect({ control, value, options, onChange, fill = '', labelOf = (v) => v }) {
+function MultiSelect({ control, value, options, onChange, fill = '', labelOf = (v) => v, groupsOf = () => null }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef(null)
@@ -80,7 +81,42 @@ function MultiSelect({ control, value, options, onChange, fill = '', labelOf = (
             className="mb-1.5 w-full rounded border border-slate-200 px-2 py-1 text-xs"
           />
           <div className="max-h-56 overflow-y-auto">
-            {shown.map((opt) => (
+            {/* Under headings, when the control is grouped -- each heading
+                ticks or clears everything under it. See lib/optionGroups.js. */}
+            {(groupsOf(shown) || []).map((g) => {
+              const all = g.options.every((o) => selected.includes(o))
+              return (
+                <div key={g.group} className="mb-1">
+                  <label className="sticky top-0 z-[1] flex cursor-pointer items-center gap-2 rounded bg-slate-50 px-1 py-1 text-[11px] font-semibold text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={all}
+                      onChange={() =>
+                        onChange(
+                          all
+                            ? selected.filter((v) => !g.options.includes(v))
+                            : [...selected, ...g.options.filter((o) => !selected.includes(o))]
+                        )
+                      }
+                    />
+                    {g.heading}
+                  </label>
+                  {g.options.map((opt) => (
+                    <label key={opt} className="flex cursor-pointer items-center gap-2 rounded py-1 pl-5 pr-1 text-xs hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(opt)}
+                        onChange={() =>
+                          onChange(selected.includes(opt) ? selected.filter((v) => v !== opt) : [...selected, opt])
+                        }
+                      />
+                      <span className="break-words">{g.labelOf(opt)}</span>
+                    </label>
+                  ))}
+                </div>
+              )
+            })}
+            {!groupsOf(shown) && shown.map((opt) => (
               <label key={opt} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-slate-50">
                 <input
                   type="checkbox"
@@ -420,6 +456,7 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
         onChange={onChange}
         fill={fill}
         labelOf={optionLabeller(control, listRows, dateOrder)}
+        groupsOf={(opts) => headedGroups(control, opts, listRows, dateOrder)}
       />
     )
   }
@@ -428,25 +465,44 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
     const selected = value || []
     const { shown, hidden } = visibleChips(controlOptions(control, listRows, dateOrder, value), control.maxChips)
     const labelOf = optionLabeller(control, listRows, dateOrder)
+    // Grouped: the heading's name before its chips, and each chip the short
+    // part -- "Disc: Red Blue".
+    const groups = headedGroups(control, shown, listRows, dateOrder)
+    const chipLabel = (opt) => groups?.find((g) => g.options.includes(opt))?.labelOf(opt) ?? labelOf(opt)
+    const headingAt = new Map((groups || []).map((g) => [g.options[0], g]))
     return (
       // Every value, and the row scrolls rather than pushing the rest of the
       // bar off the page. A control with ninety values is a real thing; a
       // control that silently shows twelve of them is not.
       <div className="flex max-h-[76px] flex-wrap items-center gap-1 overflow-y-auto">
         <span className="text-[11px] font-medium text-slate-500">{control.label}:</span>
-        {shown.map((opt) => {
+        {(groups ? groups.flatMap((g) => g.options) : shown).map((opt) => {
           const on = selected.includes(opt)
           return (
-            <button
-              key={opt}
-              onClick={() => onChange(on ? selected.filter((v) => v !== opt) : [...selected, opt])}
-              className={`max-w-[160px] truncate rounded-full border px-2 py-1 text-[11px] transition-all ${
-                on ? 'border-indigo-400 bg-indigo-500 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-              title={labelOf(opt)}
-            >
-              {labelOf(opt)}
-            </button>
+            <Fragment key={opt}>
+              {headingAt.has(opt) && (
+                // The heading picks everything under it -- or, when all of
+                // it is picked, clears it.
+                <button
+                  onClick={() => onChange(toggleHeading(control, value, headingAt.get(opt)))}
+                  title={`All of ${headingAt.get(opt).group}`}
+                  className={`ml-1 rounded px-1 text-[10px] font-semibold uppercase tracking-wide ${
+                    headingOn(value, headingAt.get(opt)) ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                  }`}
+                >
+                  {headingAt.get(opt).heading}:
+                </button>
+              )}
+              <button
+                onClick={() => onChange(on ? selected.filter((v) => v !== opt) : [...selected, opt])}
+                className={`max-w-[160px] truncate rounded-full border px-2 py-1 text-[11px] transition-all ${
+                  on ? 'border-indigo-400 bg-indigo-500 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+                title={labelOf(opt)}
+              >
+                {chipLabel(opt)}
+              </button>
+            </Fragment>
           )
         })}
         {hidden > 0 && (
@@ -543,7 +599,23 @@ function Control({ control, value, rows, optionRows, onChange, isOn, onToggleBut
       <option value="__ALL__">{control.label}: All</option>
       {(() => {
         const labelOf = optionLabeller(control, listRows, dateOrder)
-        return controlOptions(control, listRows, dateOrder, value).map((opt) => (
+        const opts = controlOptions(control, listRows, dateOrder, value)
+        const groups = headedGroups(control, opts, listRows, dateOrder)
+        if (groups) {
+          return groups.map((g) => (
+            <optgroup key={g.group} label={g.heading}>
+              {/* A section heading in a dropdown cannot be clicked, so the
+                  heading's own entry sits at its top: every value under it. */}
+              <option value={g.token}>All {g.heading}</option>
+              {g.options.map((opt) => (
+                <option key={opt} value={opt}>
+                  {g.labelOf(opt)}
+                </option>
+              ))}
+            </optgroup>
+          ))
+        }
+        return opts.map((opt) => (
           <option key={opt} value={opt}>
             {labelOf(opt)}
           </option>

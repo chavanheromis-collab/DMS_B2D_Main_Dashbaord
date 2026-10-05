@@ -320,7 +320,8 @@ test('a wider menu shows the whole value rather than a longer truncation', () =>
   // Widening it was asked for so the value could be READ; cutting it off at
   // the new edge would have missed the point.
   const bar = fs.readFileSync(path.join(ROOT, 'src/components/ControlBar.jsx'), 'utf8')
-  const at = bar.indexOf('{shown.map((opt) => (')
+  // The flat list -- grouped ones draw their headings above it.
+  const at = bar.indexOf('{!groupsOf(shown) && shown.map((opt) => (')
   assert.ok(at > 0)
   const list = bar.slice(at, at + 900)
   // Wrapped, and with its number when the admin asked for one.

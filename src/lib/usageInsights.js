@@ -73,7 +73,13 @@ export function analyseUsage(docs, { days = 30, today, pages = [], people = [], 
     return d.admin === true || person?.role === 'admin'
   }
   const pageIds = new Set(pages.map((p) => p.id))
-  const usable = (docs || []).filter((d) => d && d.day && (includeAdmins || !isAdminDoc(d)))
+  // An admin's visits count only where this dashboard is shared with them:
+  // `people` is the dashboard's own, and an admin of the account who is not
+  // one of them is not one of its users, whatever pages they opened.
+  const memberIds = new Set(people.map((p) => p.id))
+  const usable = (docs || []).filter(
+    (d) => d && d.day && (includeAdmins ? !isAdminDoc(d) || memberIds.has(d.uid) : !isAdminDoc(d))
+  )
   const current = usable.filter((d) => d.day >= from && d.day <= today)
   const previous = usable.filter((d) => d.day >= prevFrom && d.day < from)
   // A doc is about this dashboard if it touched one of its pages.

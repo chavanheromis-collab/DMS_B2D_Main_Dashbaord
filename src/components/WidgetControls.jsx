@@ -16,6 +16,7 @@ import { controlWidth } from '../lib/pageControls'
 // would drift apart the first time one of them got a fix.
 import { DaysRange, DualRange, SingleRange, SteppedRange, sliderFormat } from './Sliders.jsx'
 import { optionLabeller } from '../lib/optionStats'
+import { headedGroups } from '../lib/optionGroups'
 
 const chip = 'rounded-lg border px-2.5 py-1 text-[11px] transition-all'
 const idle = 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -308,6 +309,7 @@ function OneControl({ control, value, rows, onChange, sized, dateOrder }) {
     default: {
       const options = controlOptions(control, rows, dateOrder, value)
       const labelOf = optionLabeller(control, rows, dateOrder)
+      const groups = headedGroups(control, options, rows, dateOrder)
       return (
         <select
           value={value ?? '__ALL__'}
@@ -315,11 +317,22 @@ function OneControl({ control, value, rows, onChange, sized, dateOrder }) {
           className={`${sizeClass('max-w-[180px]')} ${chip} ${isLive ? live : 'border-slate-200'}`}
         >
           <option value="__ALL__">{control.label}: All</option>
-          {options.map((o) => (
-            <option key={o} value={o}>
-              {labelOf(o)}
-            </option>
-          ))}
+          {groups
+            ? groups.map((g) => (
+                <optgroup key={g.group} label={g.heading}>
+                  <option value={g.token}>All {g.heading}</option>
+                  {g.options.map((o) => (
+                    <option key={o} value={o}>
+                      {g.labelOf(o)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            : options.map((o) => (
+                <option key={o} value={o}>
+                  {labelOf(o)}
+                </option>
+              ))}
         </select>
       )
     }

@@ -989,8 +989,14 @@ export function joinedCell(row, columns, separator = ' · ') {
  * while a JOIN names its own columns and means nothing without all of them.
  */
 export function shownValue(row, control, dateOrder = 'DMY', columnOverride) {
-  const joined = (control?.columns || []).filter(Boolean)
-  if (joined.length > 1) return joinedCell(row, joined, control.join || ' · ')
+  // The same columns `controlColumns` lists (lib/pageControls.js): each
+  // once, and only while joining is switched on. Two rules would mean the
+  // list offering one thing and the filter comparing another -- a control
+  // with joining switched off still compared joined values, so picking any
+  // value matched nothing.
+  const joined = [...new Set((control?.columns || []).filter(Boolean))]
+  const on = control?.concat === undefined ? joined.length > 0 : control.concat === true
+  if (on && joined.length > 1) return joinedCell(row, joined, control.join || ' · ')
   return bucketedCell(row?.[columnOverride ?? control?.column], control, dateOrder)
 }
 

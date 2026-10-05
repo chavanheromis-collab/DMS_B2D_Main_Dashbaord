@@ -1,7 +1,9 @@
+import { Fragment } from 'react'
 import { CheckCheck, FilterX } from 'lucide-react'
 
 import { controlMode, controlOptions, isButton, visibleChips } from '../../lib/pageControls'
 import { optionLabeller } from '../../lib/optionStats'
+import { headedGroups, headingOn, toggleHeading } from '../../lib/optionGroups'
 
 /**
  * The page's filters, as a panel of buttons on the canvas.
@@ -106,6 +108,10 @@ function FilterGroup({ control, value, rows, columns, showSelectAll, onChange, d
   const selected = multi ? value || [] : value ? [value] : []
   const all = selected.length > 0 && multi && selected.length >= options.length
   const labelOf = optionLabeller(control, rows, dateOrder)
+  // Grouped: a small heading over each group's buttons. See lib/optionGroups.js.
+  const groups = headedGroups(control, options, rows, dateOrder)
+  const shortLabel = (option) => groups?.find((g) => g.options.includes(option))?.labelOf(option) ?? labelOf(option)
+  const headingAt = new Map((groups || []).map((g) => [g.options[0], g]))
 
   function toggle(option) {
     if (!multi) {
@@ -147,9 +153,26 @@ function FilterGroup({ control, value, rows, columns, showSelectAll, onChange, d
           className={columns ? 'grid gap-1' : 'flex flex-wrap gap-1'}
           style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
         >
-          {options.map((option) => {
-            const on = selected.includes(option)
+          {(groups ? groups.flatMap((g) => g.options) : options).map((option) => {
+            // ...or its whole heading is picked.
+            const on = selected.includes(option) || !!groups?.some((g) => value === g.token && g.options.includes(option))
             return (
+              <Fragment key={option}>
+              {headingAt.has(option) && (
+                // The heading picks everything under it. See lib/groupToken.js.
+                <button
+                  onClick={() => onChange(toggleHeading(control, value, headingAt.get(option)))}
+                  title={`All of ${headingAt.get(option).group}`}
+                  className={`col-span-full mt-1 rounded px-1 text-left text-[10px] font-semibold uppercase tracking-wide ${
+                    headingOn(value, headingAt.get(option))
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-400 hover:bg-slate-50 hover:text-slate-700'
+                  }`}
+                  style={{ flexBasis: '100%' }}
+                >
+                  {headingAt.get(option).heading}
+                </button>
+              )}
               <button
                 key={option}
                 onClick={() => toggle(option)}
@@ -160,8 +183,9 @@ function FilterGroup({ control, value, rows, columns, showSelectAll, onChange, d
                 }`}
                 title={labelOf(option)}
               >
-                {labelOf(option)}
+                {shortLabel(option)}
               </button>
+              </Fragment>
             )
           })}
         </div>

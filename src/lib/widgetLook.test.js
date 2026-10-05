@@ -74,8 +74,9 @@ test('"none" is not a colour, and nothing set changes nothing', () => {
 
 test('the page draws widgets in their accent', () => {
   const dash = read('../pages/Dashboard.jsx')
-  assert.ok(dash.includes('withLookPalette(withOwnAccent(w), look, lookState.themeForce)'))
-  assert.ok(dash.includes(': withOwnAccent(w)'))
+  // The accent first, so the page's palette leaves it alone.
+  assert.ok(dash.includes('const own = withEffectiveControls(withOwnAccent(w))'))
+  assert.ok(dash.includes('withLookPalette(own, look, lookState.themeForce)'))
 })
 
 // --- each kind of text --------------------------------------------------------

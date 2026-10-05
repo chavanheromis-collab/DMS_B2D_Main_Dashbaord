@@ -57,6 +57,7 @@ import LiveTextField from '../../components/LiveTextField.jsx'
 import { BUTTON_ACTIONS, actionMeta, actionProblem, buttonAction, holdsState } from '../../lib/buttonActions'
 import ConditionBuilder from './ConditionBuilder.jsx'
 import OptionStatFields from './OptionStatFields.jsx'
+import { GROUP_MODES } from '../../lib/optionGroups'
 import MultiValuePicker from '../../components/MultiValuePicker.jsx'
 import { joinValues } from '../../lib/multiValue'
 import VisibilityEditor from './VisibilityEditor.jsx'
@@ -152,10 +153,46 @@ function JoinColumns({ control, cols, set }) {
           <>Pick the columns to join on. Nothing is joined until at least one is chosen.</>
         )}
       </p>
+
+      {/* Grouping: "Disc-Red" and "Drum-Red" as one "Red" with the whole
+          count, or listed under their variant. See lib/optionGroups.js. */}
+      {chosen.length > 1 && (
+        <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-2">
+          <Field label="Group the values" className="w-64" hint={GROUP_HINTS[control.groupBy?.mode || '']}>
+            <Select
+              value={control.groupBy?.mode || ''}
+              onChange={(mode) =>
+                set({
+                  groupBy: mode
+                    ? { mode, column: chosen.includes(control.groupBy?.column) ? control.groupBy.column : chosen[chosen.length - 1] }
+                    : null,
+                })
+              }
+              options={GROUP_MODES}
+            />
+          </Field>
+          {control.groupBy?.mode && (
+            <Field label={control.groupBy.mode === 'merge' ? 'One value per' : 'Headings by'} className="w-44">
+              <Select
+                value={control.groupBy.column || ''}
+                onChange={(column) => set({ groupBy: { ...control.groupBy, column } })}
+                options={[...new Set(chosen)]}
+              />
+            </Field>
+          )}
+        </div>
+      )}
       </>
       )}
     </div>
   )
+}
+
+const GROUP_HINTS = {
+  '': 'Every combination that exists is its own value.',
+  merge:
+    'Each value of that column once, counted across the others — picking “Red” filters every variant in red.',
+  heading: 'Every combination stays a value, listed under a heading for each value of that column, with its total.',
 }
 
 const VIA = {

@@ -19,6 +19,7 @@
 // Pure: controls and values in, lines of text out. No React, no printing.
 
 import { controlActive, controlMode, isButton } from './pageControls.js'
+import { groupOfToken } from './groupToken.js'
 
 /**
  * What a value looks like written down.
@@ -29,7 +30,10 @@ import { controlActive, controlMode, isButton } from './pageControls.js'
  */
 export function valueText(value) {
   if (value === null || value === undefined || value === '') return ''
-  if (Array.isArray(value)) return value.filter((v) => v !== '' && v != null).join(', ')
+  // A picked heading reads as what it means.
+  const group = groupOfToken(value)
+  if (group !== null) return `all ${group}`
+  if (Array.isArray(value)) return value.filter((v) => v !== '' && v != null).map((v) => valueText(v)).join(', ')
 
   if (typeof value === 'object') {
     // A range: `{ min, max }`, `{ from, to }`, or a slider's own shape. Only

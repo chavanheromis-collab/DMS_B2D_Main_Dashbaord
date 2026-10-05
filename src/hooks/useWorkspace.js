@@ -208,7 +208,14 @@ export function useMyAccess(uid, pageIds) {
     return () => unsubs.forEach((fn) => fn())
   }, [uid, key])
 
-  return { accessByPage: byPage, accessLoaded: loaded }
+  // Loaded means EVERY page asked about has answered -- not merely that the
+  // last set did. On the render right after the page list grows, `loaded`
+  // still says true about the old list while the new pages have not been
+  // read, and a caller deciding "which dashboards may they open" from that
+  // would decide from half the grants.
+  const ids = key ? key.split('|') : []
+  const complete = loaded && ids.every((id) => Object.prototype.hasOwnProperty.call(byPage, id))
+  return { accessByPage: byPage, accessLoaded: !uid || ids.length === 0 ? loaded : complete }
 }
 
 /**

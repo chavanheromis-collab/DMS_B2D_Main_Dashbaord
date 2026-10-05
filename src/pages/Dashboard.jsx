@@ -48,6 +48,7 @@ import { useUsageTracker } from '../hooks/useUsageTracker'
 import { rememberPage } from '../lib/lastPage'
 import { skipKey, skipNote, withoutControls } from '../lib/controlReach'
 import { isSameSelection, normalizeCrossFilter } from '../lib/crossFilter'
+import { effectiveControls, withEffectiveControls } from '../lib/optionGroups'
 import { hasLiveText, liveTabOf, renderLiveText, withLiveLabels } from '../lib/liveText'
 import { reportUsage } from '../lib/usageEvents'
 import { useLiveActivity } from '../hooks/useLiveActivity'
@@ -275,7 +276,7 @@ export default function Dashboard() {
   // Grants for EVERY page in the account, not just this dashboard's: which
   // dashboards this person may open is decided by the pages they can see in
   // each, so the answer needs all of them.
-  const { accessByPage } = useMyAccess(viewerUid, allPages.map((p) => p.id))
+  const { accessByPage, accessLoaded } = useMyAccess(viewerUid, allPages.map((p) => p.id))
 
   const allowedSpaces = useMemo(
     () => spacesForUser(spaces, allPages, accessByPage, isAdmin),
@@ -306,11 +307,17 @@ export default function Dashboard() {
     [viewing, spaces, allPages, realAdmin, allowedSpaces]
   )
   useEffect(() => {
+    // Not until EVERY grant has answered. They arrive one page at a time,
+    // and deciding on the first few read a person shared with three
+    // dashboards as able to open one -- so they were sent to it, and it
+    // was remembered as their dashboard. Admins never saw it: they can
+    // open everything without a grant being read.
+    if (!viewing && !accessLoaded) return
     if (choosableSpaces.length === 0) return
     const asked = urlSpace && choosableSpaces.some((sp) => sp.id === urlSpace) ? urlSpace : spaceId
     const next = activeSpace(asked, choosableSpaces)
     if (next !== spaceId) chooseSpace(next)
-  }, [spaceId, urlSpace, choosableSpaces, chooseSpace])
+  }, [spaceId, urlSpace, choosableSpaces, chooseSpace, viewing, accessLoaded])
   // Whether the person being viewed as can open this dashboard at all.
   const viewedCanOpenSpace = !viewing || allowedSpaces.some((sp) => sp.id === spaceId)
 
@@ -581,7 +588,11 @@ export default function Dashboard() {
   // One ordered list of controls, however the page happens to be stored.
   // The engine still wants them split, because a filter and a button
   // evaluate differently -- see lib/pageControls.js.
-  const pageControls = useMemo(() => normalizeControls(page), [page])
+  // A control grouped to "one value per colour" is, from here down, a
+  // control on that one column -- the list, its counts, the filter and its
+  // reach all agree because there is one control. See lib/optionGroups.js.
+  // The STORED controls are untouched: the editors read the page itself.
+  const pageControls = useMemo(() => effectiveControls(normalizeControls(page)), [page])
   const { filters, buttons } = useMemo(() => splitControls(pageControls), [pageControls])
 
   // The page's own rules: controls the admin fixed, which are applied always
@@ -996,9 +1007,10 @@ export default function Dashboard() {
         {
           // The widget's own Look accent first, so it counts as the
           // widget's colour and the page's palette leaves it alone.
-          widgets: allowedWidgets.map((w) =>
-            look ? withLookPalette(withOwnAccent(w), look, lookState.themeForce) : withOwnAccent(w)
-          ),
+          widgets: allowedWidgets.map((w) => {
+            const own = withEffectiveControls(withOwnAccent(w))
+            return look ? withLookPalette(own, look, lookState.themeForce) : own
+          }),
           controls: pageControls,
         },
         labelFor
@@ -2104,6 +2116,9 @@ export default function Dashboard() {
   // re-enter this component before it has finished committing.
   useEffect(() => {
     if (wsLoading || page) return
+    // Which pages and dashboards they may open is not known until every
+    // grant has answered -- see the dashboard choice above.
+    if (!isAdmin && !accessLoaded) return
 
     // Opened at the root with more than one dashboard to choose from: ask,
     // rather than answering with whichever one this browser was in last.
@@ -2119,7 +2134,7 @@ export default function Dashboard() {
 
     if (visiblePages.length === 0) return
     navigate(`/d/${visiblePages[0].id}`, { replace: true })
-  }, [wsLoading, page, pageId, fromLink, allowedSpaces.length, visiblePages, navigate])
+  }, [wsLoading, page, pageId, fromLink, allowedSpaces.length, visiblePages, navigate, isAdmin, accessLoaded])
 
   const totalLabel = useMemo(() => {
     const primary = view.widgets.find((w) => w.type === 'table')

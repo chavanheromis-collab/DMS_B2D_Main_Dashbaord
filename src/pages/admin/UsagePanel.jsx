@@ -21,6 +21,7 @@ import { USAGE, dayKey, daysBefore, shortDuration } from '../../lib/usage'
 import { SEGMENTS, WEEKDAYS, analyseUsage, toCsv } from '../../lib/usageInsights'
 import { normalizeControls } from '../../lib/pageControls'
 import { ACTIVITY, lastPagesFromUsage, mergeLive } from '../../lib/liveActivity'
+import { grantedSpacesByUser, peopleOfDashboard } from '../../lib/membership'
 import { PRESENCE_COLLECTION, presenceOf, toMillis } from '../../lib/presence'
 import { Btn, SectionTabs, Toggle } from './ui.jsx'
 
@@ -84,8 +85,32 @@ const SEGMENT_TONE = {
  * minute somebody spends on a page. Two periods are read at once so every
  * number can say which way it is moving.
  */
-export default function UsagePanel({ pages, allPages = pages, spaces = [] }) {
-  const { people, byId } = usePeople()
+export default function UsagePanel({ pages, allPages = pages, spaces = [], spaceId = 'main' }) {
+  const { people: everybody, byId } = usePeople()
+
+  // THIS dashboard's people only. Dashboards are run for different teams:
+  // a report about TATA that listed HERO's people as "never opened it"
+  // would be a report about the wrong people. Somebody belongs here if
+  // they are placed here or hold a page here; an admin only where the
+  // dashboard is shared with them. See peopleOfDashboard.
+  const [grantsBySpace, setGrantsBySpace] = useState(null)
+  useEffect(() => {
+    let live = true
+    getDocs(query(collection(db, 'access'), where('canView', '==', true)))
+      .then((snap) => {
+        if (!live) return
+        setGrantsBySpace(grantedSpacesByUser(snap.docs.map((d) => ({ id: d.id, canView: true })), allPages))
+      })
+      .catch(() => live && setGrantsBySpace({}))
+    return () => {
+      live = false
+    }
+  }, [allPages])
+  const people = useMemo(
+    () => (grantsBySpace ? peopleOfDashboard(everybody, spaceId, (uid) => grantsBySpace[uid]) : []),
+    [everybody, spaceId, grantsBySpace]
+  )
+  const memberIds = useMemo(() => new Set(people.map((p) => p.id)), [people])
   const [days, setDays] = useState(30)
   const [docs, setDocs] = useState(null)
   const [error, setError] = useState('')
@@ -176,8 +201,14 @@ export default function UsagePanel({ pages, allPages = pages, spaces = [] }) {
   // whose page is not known yet, who could be anywhere and are shown
   // rather than hidden.
   const live = useMemo(
-    () => (liveEverywhere ? everyone : everyone.filter((a) => a.unknown || pageIdSet.has(a.pageId))),
-    [everyone, liveEverywhere, pageIdSet]
+    () =>
+      liveEverywhere
+        ? everyone
+        : // On one of this dashboard's pages -- or, page not known, one of
+          // its people. Someone from another team who is merely online is
+          // not in this dashboard.
+          everyone.filter((a) => (a.pageId ? pageIdSet.has(a.pageId) : memberIds.has(a.uid))),
+    [everyone, liveEverywhere, pageIdSet, memberIds]
   )
   const elsewhere = everyone.length - live.length
   const [segment, setSegment] = useState('')
@@ -200,6 +231,7 @@ export default function UsagePanel({ pages, allPages = pages, spaces = [] }) {
   const report = useMemo(
     () =>
       docs &&
+      grantsBySpace &&
       analyseUsage(docs, {
         days,
         today: dayKey(),
@@ -208,7 +240,8 @@ export default function UsagePanel({ pages, allPages = pages, spaces = [] }) {
         includeAdmins,
         controlsOf: (p) => normalizeControls(p),
       }),
-    [docs, days, pages, people, includeAdmins]
+    // `people` is this dashboard's: see above.
+    [docs, grantsBySpace, days, pages, people, includeAdmins]
   )
 
   const maxViews = report ? Math.max(1, ...report.daily.map((d) => d.views)) : 1
