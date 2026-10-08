@@ -24,6 +24,8 @@ import { DEFAULT_PROFILE } from './columnProfile.js'
 import { DEFAULT_COUNTDOWN } from './countdown.js'
 import { DEFAULT_SPIN } from './spin360.js'
 import { DEFAULT_PROCESS, DEFAULT_PYRAMID, DEFAULT_RINGS } from './infographics.js'
+import { DEFAULT_AGEING, DEFAULT_PACE, DEFAULT_TILES } from './visualWidgets.js'
+import { VISUALS, visualDefaults } from './visualRegistry.js'
 
 // ---------------------------------------------------------------------
 // A new widget, ready to look at
@@ -66,6 +68,22 @@ function guessKeyColumns(columns) {
  * `name` is the tab's HUMAN label -- the default title has to read like a
  * title, and never like the internal ref the widget actually stores.
  */
+/**
+ * The column a tile board is likeliest to want: a natural group -- branch,
+ * model, DSE, status -- and never an identifier, which would make one tile
+ * per row. Read from the names alone: a new widget has no rows yet.
+ */
+function tileGroupColumn(cols) {
+  const groupish = /(branch|location|model|variant|dse|executive|sales ?man|advisor|region|status|stage|source|category|type|team|city|dealer|colou?r)/i
+  const idish = /(^|[^a-z])(id|no|vin|chassis|engine|phone|mobile|code|invoice|order|ref|reg)([^a-z]|$)|#/i
+  return (
+    cols.find((c) => groupish.test(c) && !idish.test(c)) ||
+    cols.find((c) => !looksLikeDateColumn(c) && !idish.test(c)) ||
+    cols[0] ||
+    ''
+  )
+}
+
 export function makeWidget({ type = 'table', tab, name, cols = [], kpiCount = 0 } = {}) {
   // A note, an image and a countdown read no rows, so requiring a tab
   // before one can be added would mean a page with no spreadsheet
@@ -439,6 +457,36 @@ export function makeWidget({ type = 'table', tab, name, cols = [], kpiCount = 0 
       title: `${name} steps`,
       width: 'full',
       groupBy: cols[0] || '',
+    })
+  } else if (VISUALS[type]) {
+    // One of the forty decision visuals: its own defaults, from its spec.
+    Object.assign(base, {
+      width: 'half',
+      ...visualDefaults(type, cols, { name, isDate: looksLikeDateColumn, groupColumn: tileGroupColumn }),
+    })
+  } else if (type === 'ageing') {
+    // The first date column is the likeliest "since" -- stock-in, enquiry.
+    Object.assign(base, {
+      ...DEFAULT_AGEING,
+      title: `${name} ageing`,
+      width: 'half',
+      dateColumn: cols.find(looksLikeDateColumn) || '',
+      labelColumn: cols.find((c) => !looksLikeDateColumn(c)) || '',
+    })
+  } else if (type === 'pace') {
+    Object.assign(base, {
+      ...DEFAULT_PACE,
+      title: `${name} — month pace`,
+      width: 'half',
+      dateColumn: cols.find(looksLikeDateColumn) || '',
+    })
+  } else if (type === 'tiles') {
+    Object.assign(base, {
+      ...DEFAULT_TILES,
+      title: `${name} by ${tileGroupColumn(cols) || 'group'}`,
+      width: 'full',
+      groupBy: tileGroupColumn(cols),
+      sparkColumn: cols.find(looksLikeDateColumn) || '',
     })
   } else if (type === 'pyramid') {
     Object.assign(base, {

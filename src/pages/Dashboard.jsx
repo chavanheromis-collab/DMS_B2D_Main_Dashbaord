@@ -49,6 +49,7 @@ import { rememberPage } from '../lib/lastPage'
 import { skipKey, skipNote, withoutControls } from '../lib/controlReach'
 import { isSameSelection, normalizeCrossFilter } from '../lib/crossFilter'
 import { effectiveControls, withEffectiveControls } from '../lib/optionGroups'
+import { compareLabel, comparisonValues, isCompareMode } from '../lib/periodCompare'
 import { hasLiveText, liveTabOf, renderLiveText, withLiveLabels } from '../lib/liveText'
 import { reportUsage } from '../lib/usageEvents'
 import { useLiveActivity } from '../hooks/useLiveActivity'
@@ -183,6 +184,52 @@ import RingStatsWidget, {
   ProcessWidget,
   PyramidWidget,
 } from '../components/widgets/InfographicWidgets.jsx'
+import { AgeingWidget, PaceWidget, TileBoardWidget } from '../components/widgets/VisualWidgets.jsx'
+import { VISUALS } from '../lib/visualRegistry'
+import {
+  ClockWidget,
+  ConcentrationWidget,
+  DivergingWidget,
+  DuplicatesWidget,
+  FreshnessWidget,
+  GroupTargetsWidget,
+  LightsWidget,
+  MilestonesWidget,
+  MixShiftWidget,
+  MtdWidget,
+  QuadrantWidget,
+  RankShiftWidget,
+  RecordWidget,
+  RepeatWidget,
+  SlaWidget,
+  StreakWidget,
+  TodayWidget,
+  TornadoWidget,
+  WeekGridWidget,
+  WeekdayWidget,
+} from '../components/widgets/MoreVisuals.jsx'
+import {
+  AnniversaryWidget,
+  AnomaliesWidget,
+  BridgeWidget,
+  ChaseWidget,
+  ControlWidget,
+  DueWidget,
+  ForecastWidget,
+  JourneyWidget,
+  MarimekkoWidget,
+  MomentumWidget,
+  MonthCalWidget,
+  NewcomersWidget,
+  PercentilesWidget,
+  PodiumWidget,
+  PunchcardWidget,
+  SeasonalWidget,
+  StageTimeWidget,
+  StatusAgeWidget,
+  VennWidget,
+  YoyWidget,
+} from '../components/widgets/ExtraVisuals.jsx'
 
 // A rough, type-based height guess, used only to decide which MASONRY
 // COLUMN a widget belongs to on first layout (see MasonryGrid.jsx) --
@@ -205,6 +252,10 @@ function estimateWidgetHeight(type) {
   if (type === 'rings') return 220
   if (type === 'process') return 170
   if (type === 'pyramid') return 300
+  if (VISUALS[type]) return VISUALS[type].height
+  if (type === 'ageing') return 260
+  if (type === 'pace') return 320
+  if (type === 'tiles') return 300
   if (type === 'waffle') return 300
   if (type === 'calendar') return 200
   if (type === 'cohort' || type === 'movers') return 300
@@ -832,13 +883,16 @@ export default function Dashboard() {
   // The page's controls over every tab, with a given set of them -- all of
   // them for the page, fewer for a widget told some do not apply to it
   // (see lib/controlReach.js). One function, so the two cannot drift.
-  const runPageFilters = useCallback((filters, buttons) => {
+  //
+  // `values` defaults to what the reader has set. The period comparison runs
+  // it again with the date filters moved back -- see lib/periodCompare.js.
+  const runPageFilters = useCallback((filters, buttons, values = effectiveValues) => {
     const first = {}
     for (const [ref, data] of Object.entries(scopedByRef)) {
       first[ref] = applyFilters(data.rows || [], {
         tab: ref,
         filters,
-        values: effectiveValues,
+        values,
         buttons,
         activeIds: effectiveButtonIds,
         crossFilters: crossFiltersByRef,
@@ -856,7 +910,7 @@ export default function Dashboard() {
     const bridges = []
     for (const filter of filters) {
       if (filter.reach !== 'key') continue
-      if (!filterIsActive(filter, effectiveValues[filter.id])) continue
+      if (!filterIsActive(filter, values[filter.id])) continue
       const bridge = buildKeyBridge({ filter, sourceRows: first[filter.tab] || [], tabColumns })
       if (bridge) bridges.push(bridge)
     }
@@ -880,6 +934,42 @@ export default function Dashboard() {
   }, [scopedByRef, effectiveValues, effectiveButtonIds, crossFiltersByRef, search, dateOrder, tabColumns])
 
   const filteredByRef = useMemo(() => runPageFilters(filters, buttons), [runPageFilters, filters, buttons])
+
+  // --- The period before, for widgets that compare with it ----------------
+  // One extra run of the page's filters per kind of comparison asked for
+  // (and per set of controls a widget skips), with every date filter moved
+  // back. Nothing runs on a page where no widget compares -- nearly all of
+  // them, until somebody switches it on. See lib/periodCompare.js.
+  const compareKeys = useMemo(
+    () =>
+      [
+        ...new Set(
+          allowedWidgets
+            .filter((w) => w.type === 'kpi' && isCompareMode(w.compareTo) && !w.ignoreFilters)
+            .map((w) => `${w.compareTo}#${skipKey(w)}`)
+        ),
+      ]
+        .sort()
+        .join('\n'),
+    [allowedWidgets]
+  )
+  const comparisons = useMemo(() => {
+    const out = {}
+    for (const key of compareKeys ? compareKeys.split('\n') : []) {
+      const [mode, skips = ''] = key.split('#')
+      const narrowed = withoutControls({ filters, buttons }, skips ? skips.split('|') : [])
+      const spec = comparisonValues(narrowed.filters, effectiveValues, mode)
+      if (!spec) {
+        out[key] = null
+        continue
+      }
+      const byRef = runPageFilters(narrowed.filters, narrowed.buttons, spec.values)
+      const byLabel = {}
+      for (const [ref, rows] of Object.entries(byRef)) byLabel[labelFor(ref)] = rows
+      out[key] = { spec, mode, byLabel, label: compareLabel(spec, mode) }
+    }
+    return out
+  }, [compareKeys, filters, buttons, effectiveValues, runPageFilters, labelFor])
 
   // Widgets told that some page controls do not apply to them -- most often
   // "the date filter does not narrow this one". One extra run per DIFFERENT
@@ -1092,6 +1182,8 @@ export default function Dashboard() {
   const controlledCache = useRef(new WeakMap())
   const ownControlsCache = useRef(new WeakMap())
   const ownControlsRawCache = useRef(new WeakMap())
+  // Each KPI's rows in the period before -- see `comparison`.
+  const compareCache = useRef(new Map())
   // Each widget's worked-out title -- see `liveWidget`.
   const liveTitles = useRef(new Map())
 
@@ -1688,6 +1780,30 @@ export default function Dashboard() {
   }
 
   const deleteWidget = (id) => writeWidgets(atLevel((list) => list.filter((w) => w.id !== id)))
+
+  /**
+   * Several widgets removed at once -- the ones chosen with a band or
+   * shift-click while arranging.
+   *
+   * Asked first, naming them, because a band dragged a little too far
+   * catches one more than was meant. Then ONE write, so a single Ctrl+Z
+   * brings every one of them back.
+   */
+  function deleteWidgets(ids) {
+    const gone = new Set(ids || [])
+    if (!gone.size) return
+    const names = (levelWidgets || [])
+      .filter((w) => gone.has(w.id))
+      .map((w) => `• ${w.title || w.type || 'Untitled'}`)
+    const list = names.length > 8 ? [...names.slice(0, 8), `…and ${names.length - 8} more`] : names
+    const ask = `Remove these ${gone.size} widgets from this page?\n\n${list.join('\n')}\n\nCtrl+Z (Undo) brings them back.`
+    if (!window.confirm(ask)) return
+    if (editTarget?.kind === 'widget' && gone.has(editTarget.id)) {
+      setEditTarget(null)
+      setEditDraft(null)
+    }
+    writeWidgets(atLevel((list) => list.filter((w) => !gone.has(w.id))))
+  }
 
   // Every widget's rectangle, as the page currently has it -- what the
   // arrange boxes read, and what a typed change is applied to.
@@ -2708,6 +2824,22 @@ export default function Dashboard() {
                     )
                   : unfilteredBase
 
+                // The period before, for a KPI comparing with it: its rows
+                // there through the same rule and the same own controls as
+                // its rows here, so the two figures differ by the period
+                // and by nothing else. Not for a blended KPI -- the join
+                // would have to be made again for the earlier rows.
+                const comparison = (() => {
+                  if (widget.type !== 'kpi' || !isCompareMode(widget.compareTo) || widget.ignoreFilters || blended) return null
+                  const c = comparisons[`${widget.compareTo}#${skipKey(widget)}`]
+                  if (!c) return { label: '', none: true }
+                  const prev = remember(compareCache.current, widget, [c, rule, myValues, dateOrder, headers], () => {
+                    const ruled = applyRowConditions(c.byLabel[widget.tab] || [], rule, widget.tab, dateOrder, headers)
+                    return myControls.length ? applyWidgetControls(ruled, myControls, myValues, dateOrder) : ruled
+                  })
+                  return { rows: prev, rowsByTab: c.byLabel, label: c.label, mode: c.mode }
+                })()
+
                 // A blended widget's drills go through a translator that
                 // resolves a blended column back to the join key, so the
                 // click narrows the whole page instead of nothing.
@@ -3021,6 +3153,8 @@ export default function Dashboard() {
                             rawRowsByTab={ruledTabs?.raw || rawRowsByLabel}
                             onCrossFilter={drill}
                             isDrilled={crossFilters.some((c) => c.id === `kpi_${widget.id}`)}
+                            comparison={comparison}
+                            dateOrder={dateOrder}
                           />
                         )}
                         {widget.type === 'chart' && (
@@ -3232,6 +3366,53 @@ export default function Dashboard() {
                         {widget.type === 'rings' && <RingStatsWidget {...common} onCrossFilter={drill} />}
                         {widget.type === 'process' && <ProcessWidget {...common} onCrossFilter={drill} />}
                         {widget.type === 'pyramid' && <PyramidWidget {...common} onCrossFilter={drill} />}
+
+                        {/* --- decision visuals -------------------------- */}
+                        {widget.type === 'ageing' && <AgeingWidget {...common} onCrossFilter={drill} />}
+                        {widget.type === 'pace' && <PaceWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'tiles' && (
+                          <TileBoardWidget {...common} onCrossFilter={drill} crossFilters={crossFilters} dateOrder={dateOrder} />
+                        )}
+                        {widget.type === 'today' && <TodayWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'weekday' && <WeekdayWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'clock24' && <ClockWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'streak' && <StreakWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'mixshift' && <MixShiftWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'milestones' && <MilestonesWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'sla' && <SlaWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'diverging' && <DivergingWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'rankshift' && <RankShiftWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'quadrant' && <QuadrantWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'concentration' && <ConcentrationWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'freshness' && <FreshnessWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'grouptargets' && <GroupTargetsWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'mtd' && <MtdWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'repeat' && <RepeatWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'duplicates' && <DuplicatesWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'tornado' && <TornadoWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'record' && <RecordWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'lights' && <LightsWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'weekgrid' && <WeekGridWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'stagetime' && <StageTimeWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'statusage' && <StatusAgeWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'forecast' && <ForecastWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'seasonal' && <SeasonalWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'yoy' && <YoyWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'bridge' && <BridgeWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'venn' && <VennWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'control' && <ControlWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'anomalies' && <AnomaliesWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'percentiles' && <PercentilesWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'due' && <DueWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'anniversary' && <AnniversaryWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'journey' && <JourneyWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'podium' && <PodiumWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'punchcard' && <PunchcardWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'momentum' && <MomentumWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'marimekko' && <MarimekkoWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'monthcal' && <MonthCalWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'newcomers' && <NewcomersWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
+                        {widget.type === 'chase' && <ChaseWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />}
 
                         {/* --- time -------------------------------------- */}
                         {widget.type === 'calendar' && (
@@ -3842,6 +4023,7 @@ export default function Dashboard() {
                 free={isAdmin && arranging}
                 onLayout={saveLayout}
                 onMeasure={noteSize}
+                onDeleteMany={isAdmin && arranging ? deleteWidgets : undefined}
               />
             </div>
 

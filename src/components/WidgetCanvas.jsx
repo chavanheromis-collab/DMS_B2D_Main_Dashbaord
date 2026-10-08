@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Trash2, X } from 'lucide-react'
 import {
   boundsOf,
   canvasHeight,
@@ -17,6 +18,7 @@ import {
   placeAll,
   resizeBy,
   scaleFor,
+  selectionKeyAction,
   STACK_BELOW,
   toggle,
   toPixels,
@@ -53,10 +55,13 @@ const HANDLE_STYLE = {
  * altogether and stacks, since a 400px card drawn at a third of its size is
  * a card nobody can read.
  *
- * Several can be chosen at once -- shift-click, or drag a band across the
- * canvas -- and then they move together as one.
+ * Several can be chosen at once -- shift-click, drag a band across the
+ * canvas, or Ctrl+A for all of them -- and then they move together as one,
+ * and can be removed together: the bar that appears, or Delete.
  *
  * `onLayout(changed)` is handed the rectangles a gesture actually altered.
+ * `onDeleteMany(ids)` is handed the chosen widgets to remove; the page asks
+ * first and makes it one undo step.
  */
 export default function WidgetCanvas({
   items,
@@ -67,6 +72,7 @@ export default function WidgetCanvas({
   // Arranging: drag to move, drag a handle to resize.
   free = false,
   onLayout,
+  onDeleteMany,
 }) {
   // Two elements, and the difference matters. The HOST is measured and is
   // always the full width it is given; the STAGE is what the widgets are
@@ -84,6 +90,8 @@ export default function WidgetCanvas({
   measure.current = onMeasure
   const commit = useRef(onLayout)
   commit.current = onLayout
+  const remove = useRef(onDeleteMany)
+  remove.current = onDeleteMany
 
   useLayoutEffect(() => {
     const el = hostRef.current
@@ -378,12 +386,37 @@ export default function WidgetCanvas({
     })
   }
 
+  // Read by the key handler, which is bound once per arranging session and
+  // has to see the selection as it is at the moment of the key press.
+  const selectionRef = useRef(selection)
+  selectionRef.current = selection
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+
+  /** The chosen widgets, handed up to be removed -- in page order. */
+  const deleteChosen = () => {
+    const chosen = selectionRef.current
+    if (!chosen.size || !remove.current) return
+    remove.current(itemsRef.current.filter((item) => chosen.has(item.id)).map((item) => item.id))
+  }
+
   // Escape lets go of everything -- the way out of a selection that is
-  // about to be dragged by accident.
+  // about to be dragged by accident. Delete removes what is chosen, and
+  // Ctrl+A chooses the whole page.
   useEffect(() => {
     if (!free) return undefined
     const key = (event) => {
-      if (event.key === 'Escape') setSelection(new Set())
+      // Mid-drag, a key is not a command: the hand is still holding them.
+      if (dragRef.current) return
+      const action = selectionKeyAction(event, selectionRef.current.size)
+      if (action === 'clear') setSelection(new Set())
+      else if (action === 'all') {
+        event.preventDefault()
+        setSelection(new Set(itemsRef.current.map((item) => item.id)))
+      } else if (action === 'delete' && remove.current) {
+        event.preventDefault()
+        deleteChosen()
+      }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -572,6 +605,51 @@ export default function WidgetCanvas({
         )
       })}
     </div>
+
+    {/* What can be done to several at once. Outside the stage, so pressing
+        it can never start a band, and fixed to the screen, so it is still
+        there after a band drawn at the bottom of a long page. One widget
+        chosen already has its own bar with all of this on it. */}
+    {free && !phone && selection.size > 1 && !drag && (
+      <div
+        role="toolbar"
+        aria-label="Chosen widgets"
+        className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1 rounded-full bg-slate-900/95 py-1.5 pl-4 pr-1.5 text-xs text-white shadow-2xl ring-1 ring-white/10 backdrop-blur"
+      >
+        <span className="mr-2 font-semibold tabular-nums">
+          {selection.size} widgets chosen
+        </span>
+        {onDeleteMany && (
+          <button
+            type="button"
+            onClick={deleteChosen}
+            title="Remove them all from this page (Delete) — Ctrl+Z brings them back"
+            className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1.5 font-semibold hover:bg-rose-500"
+          >
+            <Trash2 size={13} /> Delete
+            <kbd className="rounded bg-white/20 px-1 text-[9px] font-medium">Del</kbd>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setSelection(new Set(items.map((item) => item.id)))}
+          disabled={selection.size === items.length}
+          title="Choose every widget on the page (Ctrl+A)"
+          className="rounded-full px-3 py-1.5 hover:bg-white/10 disabled:opacity-40"
+        >
+          All
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelection(new Set())}
+          title="Let go of them (Esc)"
+          aria-label="Clear the selection"
+          className="rounded-full p-1.5 hover:bg-white/10"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    )}
     </div>
   )
 }

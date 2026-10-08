@@ -106,10 +106,14 @@ import FlowEditor, { FlowBlendEditor, flowIsBlended } from './FlowEditor.jsx'
 import { makeWidget } from '../../lib/newWidget'
 import StyleEditor from './StyleEditor.jsx'
 import LiveTextField from '../../components/LiveTextField.jsx'
+import { COMPARE_GOOD, COMPARE_MODES } from '../../lib/periodCompare'
+import { SPARK_GRAINS } from '../../lib/kpiValue'
+import { TOTAL_KINDS } from '../../lib/tableTotals'
 import WidgetControlsEditor from './WidgetControlsEditor.jsx'
 import { ComboEditor, HeatmapEditor, ScatterEditor, StackedEditor } from './ComparisonEditors.jsx'
 import { BulletEditor, MoversEditor, StatGridEditor, WaffleEditor } from './MetricEditors.jsx'
 import { ProcessEditor, PyramidEditor, RingsEditor } from './InfographicEditors.jsx'
+import { AgeingEditor, PaceEditor, TileBoardEditor } from './VisualEditors.jsx'
 import { CalendarEditor, CohortEditor, GanttEditor } from './TimeEditors.jsx'
 import { BoxPlotEditor, ProfileEditor, SankeyEditor, WordCloudEditor } from './DistributionEditors.jsx'
 import { DumbbellEditor, SunburstEditor } from './RelationEditors.jsx'
@@ -129,6 +133,7 @@ import {
   ValueColorEditor,
 } from './WidgetEditors.jsx'
 import EmojiPicker from './EmojiPicker.jsx'
+import SchemaEditor from './SchemaEditor.jsx'
 
 // Every widget that reads ONE tab can blend a second one into itself. The
 // pipeline is the exception: each of its stages already picks its own tab,
@@ -523,6 +528,49 @@ export default function WidgetsPanel({
               {widget.type === 'rings' && <RingsEditor widget={widget} cols={cols} set={set} />}
               {widget.type === 'process' && <ProcessEditor widget={widget} cols={cols} set={set} />}
               {widget.type === 'pyramid' && <PyramidEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'ageing' && <AgeingEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'pace' && <PaceEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'tiles' && <TileBoardEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'today' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'weekday' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'clock24' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'streak' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'mixshift' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'milestones' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'sla' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'diverging' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'rankshift' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'quadrant' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'concentration' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'freshness' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'grouptargets' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'mtd' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'repeat' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'duplicates' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'tornado' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'record' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'lights' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'weekgrid' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'stagetime' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'statusage' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'forecast' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'seasonal' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'yoy' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'bridge' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'venn' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'control' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'anomalies' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'percentiles' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'due' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'anniversary' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'journey' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'podium' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'punchcard' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'momentum' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'marimekko' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'monthcal' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'newcomers' && <SchemaEditor widget={widget} cols={cols} set={set} />}
+              {widget.type === 'chase' && <SchemaEditor widget={widget} cols={cols} set={set} />}
 
               {/* --- time ------------------------------------------ */}
               {widget.type === 'calendar' && <CalendarEditor widget={widget} cols={cols} set={set} />}
@@ -978,6 +1026,29 @@ function KpiEditor({ widget, cols, tabs, tabHeaders, set }) {
             options={KPI_THEMES}
           />
         </Field>
+
+        {/* Against the period before, and how it moved. See
+            lib/periodCompare.js and lib/kpiValue.js. */}
+        <Field label="Compare with" hint="Moves the page's date filter back; shown under the figure.">
+          <Select value={widget.compareTo || ''} onChange={(v) => set({ compareTo: v })} options={COMPARE_MODES} />
+        </Field>
+        {widget.compareTo && (
+          <Field label="Which way is good">
+            <Select value={widget.compareGood || 'up'} onChange={(v) => set({ compareGood: v })} options={COMPARE_GOOD} />
+          </Field>
+        )}
+        <Field label="Trend line by" hint="A small line of this figure along a date column.">
+          <Select
+            value={widget.sparkColumn || ''}
+            onChange={(v) => set({ sparkColumn: v })}
+            options={[{ value: '', label: 'No trend line' }, ...cols]}
+          />
+        </Field>
+        {widget.sparkColumn && (
+          <Field label="Each point is">
+            <Select value={widget.sparkGrain || 'day'} onChange={(v) => set({ sparkGrain: v })} options={SPARK_GRAINS} />
+          </Field>
+        )}
 
         {/* Only where it would be drawn. A target on a shape that cannot
             show one is a control that does nothing. */}
@@ -1644,6 +1715,55 @@ function ChartEditor({ widget, cols, set }) {
         <Select value={widget.groupBy || ''} onChange={(v) => set({ groupBy: v })} options={cols} placeholder="— pick a column —" />
       </Field>
       <BucketPicker widget={widget} set={set} />
+      {/* Levels to drill through: Model, then Variant, then Colour. A click
+          goes one level down; the last filters the page. See
+          lib/chartLevels.js. */}
+      <div className="col-span-2 md:col-span-4">
+        <p className="mb-1 text-[11px] font-medium text-slate-500">
+          Drill into, on click{' '}
+          <span className="font-normal text-slate-400">
+            — in this order; each click on “{widget.groupBy || 'a bar'}” opens the next level, with a trail back up
+          </span>
+        </p>
+        <div className="flex flex-wrap items-center gap-1">
+          {(widget.drillColumns || []).map((c, i) => (
+            <span key={c} className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-700">
+              {i + 1}. {c}
+              <button
+                onClick={() => set({ drillColumns: (widget.drillColumns || []).filter((x) => x !== c) })}
+                className="text-indigo-400 hover:text-rose-500"
+                title="Remove this level"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <select
+            value=""
+            onChange={(e) => e.target.value && set({ drillColumns: [...(widget.drillColumns || []), e.target.value] })}
+            className="rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px] text-slate-600"
+          >
+            <option value="">+ add a level…</option>
+            {cols
+              .filter((c) => c !== widget.groupBy && !(widget.drillColumns || []).includes(c))
+              .map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+          </select>
+          {(widget.drillColumns || []).length > 0 && (
+            <label className="ml-2 inline-flex items-center gap-1 text-[11px] text-slate-500">
+              <input
+                type="checkbox"
+                checked={!!widget.drillFiltersPage}
+                onChange={(e) => set({ drillFiltersPage: e.target.checked })}
+              />
+              each step also filters the page
+            </label>
+          )}
+        </div>
+      </div>
       <Field label="Calculation">
         <Select value={widget.aggregation} onChange={(v) => set({ aggregation: v })} options={AGGREGATIONS} />
       </Field>
@@ -3261,7 +3381,49 @@ function TableEditor({ widget, cols, set }) {
             label="Allow inline editing (writes back to Google Sheets)"
           />
         </div>
+        {/* A line under the table that adds it all up -- every row the
+            filters left, not only the page on screen. See lib/tableTotals.js. */}
+        <div className="pb-1.5">
+          <Toggle
+            checked={!!widget.totalsRow}
+            onChange={(v) => set({ totalsRow: v })}
+            label="Totals row (sums the number columns)"
+          />
+        </div>
       </div>
+      )}
+      {widget.totalsRow && (
+        <details className="mt-1 rounded-lg border border-slate-100 bg-slate-50/50 px-2 py-1">
+          <summary className="cursor-pointer text-[11px] text-slate-500">
+            What each column shows in the totals row — automatic sums the columns holding amounts, and skips codes
+            like IDs, phone numbers and VINs
+          </summary>
+          <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+            {(widget.columns?.length ? widget.columns : cols).map((col) => (
+              <label key={col} className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                <span className="min-w-0 flex-1 truncate" title={col}>
+                  {col}
+                </span>
+                <select
+                  value={widget.columnTotals?.[col] || 'auto'}
+                  onChange={(e) => {
+                    const next = { ...(widget.columnTotals || {}) }
+                    if (e.target.value === 'auto') delete next[col]
+                    else next[col] = e.target.value
+                    set({ columnTotals: next })
+                  }}
+                  className="w-28 rounded border border-slate-200 bg-white px-1 py-0.5 text-[11px]"
+                >
+                  {TOTAL_KINDS.map((k) => (
+                    <option key={k.value} value={k.value}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </details>
       )}
 
       {part === 'view' && <ViewEditor widget={widget} cols={cols} set={set} />}

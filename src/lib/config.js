@@ -1,3 +1,4 @@
+import { VISUALS, VISUAL_TYPES } from './visualRegistry.js'
 // ---------------------------------------------------------------------
 // The two dashboard PAGES. This is the whole "navigation" of the app.
 // ---------------------------------------------------------------------
@@ -104,6 +105,37 @@ export const WIDGET_TYPES = [
     icon: '🔺',
     hint: 'Stacked layers, widest at the base — or a funnel whose taper is the drop-off',
   },
+
+  // -------------------------------------------------------------------
+  // Decision visuals -- the questions asked of a dealership every morning
+  // -------------------------------------------------------------------
+  {
+    value: 'ageing',
+    label: 'Ageing Ladder',
+    icon: '⏳',
+    hint: 'How long things have been waiting — stock, enquiries, follow-ups — in age bands, green to red',
+  },
+  {
+    value: 'pace',
+    label: 'Target Pace',
+    icon: '🏁',
+    hint: 'Are we on track? Done vs where you should be by today, month-end projection, and what is needed per day',
+  },
+  {
+    value: 'tiles',
+    label: 'Tile Board',
+    icon: '🔲',
+    hint: 'A small card per branch, DSE or model — its figure, share, trend, and how it ranks',
+  },
+  // Forty more, each answering one question -- named, iconed and described
+  // in lib/moreVisuals.js and lib/extraVisuals.js beside the code that
+  // draws them (merged in lib/visualRegistry.js), so the two stay one list.
+  ...VISUAL_TYPES.map((value) => ({
+    value,
+    label: VISUALS[value].label,
+    icon: VISUALS[value].icon,
+    hint: VISUALS[value].hint,
+  })),
 
   // -------------------------------------------------------------------
   // Canvas furniture -- things that carry no data of their own

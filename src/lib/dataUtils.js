@@ -108,8 +108,14 @@ export function toDate(v, order = 'DMY') {
   function build(y, mo, d, src) {
     // Carry the time-of-day through when the cell has one, so "today"
     // style conditions behave sensibly on timestamp columns.
-    const t = src.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/)
-    const date = new Date(y, mo, d, t ? +t[1] : 0, t ? +t[2] : 0, t && t[3] ? +t[3] : 0)
+    const t = src.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp]\.?[Mm]\.?)?/)
+    let hour = t ? +t[1] : 0
+    // "2:35 PM" is 14:35. Read without its AM/PM it was 2:35 in the
+    // morning -- every afternoon timestamp landed twelve hours early.
+    const half = t?.[4] ? t[4][0].toLowerCase() : ''
+    if (half === 'p' && hour < 12) hour += 12
+    if (half === 'a' && hour === 12) hour = 0
+    const date = new Date(y, mo, d, hour, t ? +t[2] : 0, t && t[3] ? +t[3] : 0)
     return Number.isNaN(date.getTime()) ? null : date
   }
 }

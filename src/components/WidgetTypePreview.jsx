@@ -496,6 +496,469 @@ const SKETCHES = {
       <div className={`mx-auto h-1 w-16 ${FAINT}`} />
     </Frame>
   ),
+  ageing: () => (
+    <Frame className="justify-center gap-1.5">
+      <div className="flex h-2.5 w-full overflow-hidden rounded-full">
+        {[
+          [30, '#16a34a'],
+          [25, '#65a30d'],
+          [20, '#ca8a04'],
+          [15, '#ea580c'],
+          [10, '#dc2626'],
+        ].map(([w, c], i) => (
+          <div key={i} style={{ width: `${w}%`, backgroundColor: c }} />
+        ))}
+      </div>
+      <div className="flex gap-[3px]">
+        {['#16a34a', '#65a30d', '#ca8a04', '#ea580c', '#dc2626'].map((c, i) => (
+          <div key={i} className="h-5 flex-1 rounded-[3px] border border-slate-200" style={{ borderTopColor: c, borderTopWidth: 3 }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  pace: () => (
+    <Frame className="justify-center gap-1">
+      <div className="relative h-1.5 w-full rounded-full bg-slate-100">
+        <div className="h-full w-3/5 rounded-full bg-indigo-500" />
+        <div className="absolute -top-0.5 left-[66%] h-2.5 w-0.5 bg-slate-700" />
+      </div>
+      <svg viewBox="0 0 60 24" className="h-7 w-full" preserveAspectRatio="none">
+        <path d="M0,24 L60,2" stroke="#94a3b8" strokeWidth="1" strokeDasharray="3 2" fill="none" />
+        <path d="M0,24 L10,21 L20,17 L30,14 L36,11" stroke="#6366f1" strokeWidth="2" fill="none" />
+        <path d="M36,11 L60,4" stroke="#6366f1" strokeWidth="1.2" strokeDasharray="2 2" fill="none" />
+      </svg>
+    </Frame>
+  ),
+  tiles: () => (
+    <Frame className="justify-center">
+      <div className="grid grid-cols-3 gap-[3px]">
+        {['#16a34a', '#cbd5e1', '#cbd5e1', '#cbd5e1', '#cbd5e1', '#dc2626'].map((c, i) => (
+          <div key={i} className="h-4 rounded-[3px] border border-slate-200 bg-white" style={{ borderLeftColor: c, borderLeftWidth: 3 }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  today: () => (
+    <Frame className="justify-center gap-1">
+      <div className="flex items-end gap-2">
+        <div className="h-4 w-7 rounded-sm bg-indigo-500" />
+        <div className="h-2.5 w-5 rounded-sm bg-slate-300" />
+        <div className="h-2.5 w-5 rounded-sm bg-slate-200" />
+      </div>
+      <svg viewBox="0 0 60 12" className="h-3 w-full" preserveAspectRatio="none">
+        <path d="M0,9 L10,7 L20,8 L30,4 L40,6 L50,3 L60,2" stroke="#6366f1" strokeWidth="1.5" fill="none" />
+      </svg>
+    </Frame>
+  ),
+  weekday: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end gap-[3px]">
+        {[50, 70, 60, 90, 75, 40, 25].map((h, i) => (
+          <div key={i} className="flex-1 rounded-t-sm" style={{ height: `${h}%`, background: i === 3 ? '#16a34a' : i === 6 ? '#f97316' : '#a5b4fc' }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  clock24: () => (
+    <Frame className="items-center justify-center">
+      <svg viewBox="0 0 40 40" className="h-10 w-10">
+        <circle cx="20" cy="20" r="17" fill="none" stroke="#e2e8f0" />
+        {[0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22].map((h) => {
+          const a = ((h / 24) * 360 - 90) * (Math.PI / 180)
+          const l = h >= 10 && h <= 18 ? 9 : 3
+          return <line key={h} x1={20 + Math.cos(a) * 7} y1={20 + Math.sin(a) * 7} x2={20 + Math.cos(a) * (7 + l)} y2={20 + Math.sin(a) * (7 + l)} stroke={h === 12 ? '#16a34a' : '#818cf8'} strokeWidth="2.5" strokeLinecap="round" />
+        })}
+      </svg>
+    </Frame>
+  ),
+  streak: () => (
+    <Frame className="justify-center gap-1">
+      <div className="text-[11px] font-bold leading-none text-orange-500">12🔥</div>
+      <div className="flex flex-wrap gap-[2px]">
+        {'hhhmhhhrhhhhhhm'.split('').map((c, i) => (
+          <div key={i} className="h-2 w-2 rounded-[1px]" style={{ background: c === 'h' ? '#16a34a' : c === 'm' ? '#fca5a5' : '#e2e8f0' }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  mixshift: () => (
+    <Frame className="justify-center gap-1.5">
+      {[[40, 30, 20, 10], [30, 35, 22, 13]].map((parts, r) => (
+        <div key={r} className="flex h-3 w-full overflow-hidden rounded-sm">
+          {parts.map((w, i) => (
+            <div key={i} style={{ width: `${w}%`, background: ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b'][i] }} />
+          ))}
+        </div>
+      ))}
+    </Frame>
+  ),
+  milestones: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[['#e2e8f0', 0], ['#c7d2fe', 60], ['#bbf7d0', 100], ['#bbf7d0', 100]].map(([c, fill], i) => (
+        <div key={i} className="relative h-2.5 w-full overflow-hidden rounded-sm border border-slate-200 bg-white">
+          <div className="absolute inset-y-0 left-0" style={{ width: `${fill}%`, background: c }} />
+        </div>
+      ))}
+    </Frame>
+  ),
+  sla: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end gap-[3px]">
+        {[30, 80, 60, 35, 15].map((h, i) => (
+          <div key={i} className="flex-1 rounded-t-sm" style={{ height: `${h}%`, background: i < 3 ? '#10b981' : '#f97316' }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  diverging: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[[0, 70], [0, 40], [30, 0], [60, 0]].map(([l, r], i) => (
+        <div key={i} className="relative h-2 w-full">
+          <div className="absolute inset-y-0 left-1/2 w-px bg-slate-300" />
+          {r > 0 && <div className="absolute inset-y-0 left-1/2 rounded-sm bg-emerald-500" style={{ width: `${r / 2}%` }} />}
+          {l > 0 && <div className="absolute inset-y-0 right-1/2 rounded-sm bg-rose-400" style={{ width: `${l / 2}%` }} />}
+        </div>
+      ))}
+    </Frame>
+  ),
+  rankshift: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[['▲2', '#16a34a'], ['▼1', '#e11d48'], ['—', '#cbd5e1'], ['▲1', '#16a34a']].map(([t, c], i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="h-1.5 w-2 rounded-sm bg-slate-300" />
+          <div className={`h-1.5 flex-1 ${FAINT}`} />
+          <div className="text-[7px] font-bold leading-none" style={{ color: c }}>{t}</div>
+        </div>
+      ))}
+    </Frame>
+  ),
+  quadrant: () => (
+    <Frame className="items-center justify-center">
+      <div className="relative grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-slate-200">
+        <div className="bg-sky-50" />
+        <div className="bg-emerald-50" />
+        <div className="bg-rose-50" />
+        <div className="bg-amber-50" />
+        {[[25, 70, '#ef4444'], [70, 25, '#10b981'], [80, 40, '#10b981'], [30, 30, '#0ea5e9'], [65, 75, '#f59e0b']].map(([x, y, c], i) => (
+          <div key={i} className="absolute h-1.5 w-1.5 rounded-full" style={{ left: `${x}%`, top: `${y}%`, background: c }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  concentration: () => (
+    <Frame className="items-center justify-center">
+      <svg viewBox="0 0 60 30" className="h-full w-full" preserveAspectRatio="none">
+        <path d="M0,30 L60,0" stroke="#cbd5e1" strokeDasharray="2 2" fill="none" />
+        <path d="M0,30 L8,12 L18,6 L30,3 L60,0 L60,30 Z" fill="#c7d2fe" />
+        <path d="M0,30 L8,12 L18,6 L30,3 L60,0" stroke="#6366f1" strokeWidth="1.5" fill="none" />
+      </svg>
+    </Frame>
+  ),
+  freshness: () => (
+    <Frame className="justify-center gap-[3px]">
+      {['#16a34a', '#16a34a', '#f59e0b', '#dc2626'].map((c, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="h-2 w-2 rounded-full" style={{ background: c }} />
+          <div className={`h-1.5 flex-1 ${FAINT}`} />
+        </div>
+      ))}
+    </Frame>
+  ),
+  grouptargets: () => (
+    <Frame className="justify-center gap-[4px]">
+      {[[100, '#16a34a'], [80, '#f59e0b'], [55, '#ef4444']].map(([w, c], i) => (
+        <div key={i} className="h-1.5 w-full rounded-full bg-slate-100">
+          <div className="h-full rounded-full" style={{ width: `${w}%`, background: c }} />
+        </div>
+      ))}
+    </Frame>
+  ),
+  mtd: () => (
+    <Frame className="items-center justify-center">
+      <svg viewBox="0 0 60 30" className="h-full w-full" preserveAspectRatio="none">
+        <path d="M0,29 L15,22 L30,15 L45,9 L60,3" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="3 2" fill="none" />
+        <path d="M0,29 L10,22 L20,14 L30,8" stroke="#6366f1" strokeWidth="2" fill="none" />
+      </svg>
+    </Frame>
+  ),
+  repeat: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end gap-[3px]">
+        {[90, 45, 20, 10].map((h, i) => (
+          <div key={i} className="flex-1 rounded-t-sm" style={{ height: `${h}%`, background: i ? '#6366f1' : '#cbd5e1' }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  duplicates: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[3, 2, 2].map((n, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className={`h-1.5 flex-1 ${FAINT}`} />
+          <div className="rounded-sm bg-rose-100 px-0.5 text-[7px] font-bold leading-none text-rose-600">{n}×</div>
+        </div>
+      ))}
+    </Frame>
+  ),
+  tornado: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[[80, 60], [60, 70], [40, 30], [25, 20]].map(([l, r], i) => (
+        <div key={i} className="flex h-2 items-center">
+          <div className="flex flex-1 justify-end"><div className="h-full rounded-l-sm bg-indigo-500" style={{ width: `${l}%` }} /></div>
+          <div className="w-1" />
+          <div className="flex-1"><div className="h-full rounded-r-sm bg-teal-500" style={{ width: `${r}%` }} /></div>
+        </div>
+      ))}
+    </Frame>
+  ),
+  record: () => (
+    <Frame className="justify-center gap-1">
+      <div className="text-[11px] font-bold leading-none text-amber-500">🏆 42</div>
+      <div className="h-1.5 w-full rounded-full bg-slate-100">
+        <div className="h-full w-3/4 rounded-full bg-amber-400" />
+      </div>
+    </Frame>
+  ),
+  lights: () => (
+    <Frame className="justify-center">
+      <div className="grid grid-cols-3 gap-1">
+        {['#dc2626', '#f59e0b', '#16a34a', '#16a34a', '#f59e0b', '#16a34a'].map((c, i) => (
+          <div key={i} className="flex items-center gap-0.5 rounded-sm border border-slate-100 p-0.5">
+            <div className="h-1.5 w-1.5 rounded-full" style={{ background: c }} />
+            <div className={`h-1 flex-1 ${FAINT}`} />
+          </div>
+        ))}
+      </div>
+    </Frame>
+  ),
+  weekgrid: () => (
+    <Frame className="justify-center gap-[2px]">
+      {[0, 1, 2, 3].map((r) => (
+        <div key={r} className="flex gap-[2px]">
+          {[0, 1, 2, 3, 4, 5, 6].map((c) => (
+            <div key={c} className="h-2 flex-1 rounded-[1px]" style={{ background: `rgba(79,70,229,${0.15 + (((r * 7 + c) * 37) % 80) / 100})` }} />
+          ))}
+        </div>
+      ))}
+    </Frame>
+  ),
+  stagetime: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[[85, 95, '#f87171'], [60, 75, '#6366f1'], [40, 55, '#6366f1'], [25, 40, '#6366f1']].map(([m, p, c], i) => (
+        <div key={i} className="relative h-2 w-full">
+          <div className="absolute inset-y-[3px] left-0 rounded-sm bg-slate-200" style={{ width: `${p}%` }} />
+          <div className="absolute inset-y-0 left-0 rounded-sm" style={{ width: `${m}%`, background: c }} />
+          <div className="absolute inset-y-0 w-px bg-rose-400" style={{ left: '70%' }} />
+        </div>
+      ))}
+    </Frame>
+  ),
+  statusage: () => (
+    <Frame className="justify-center gap-[2px]">
+      {[[0.9, 0.5, 0.2, 0.1], [0.4, 0.6, 0.5, 0.3], [0.2, 0.2, 0.4, 0.8]].map((r, i) => (
+        <div key={i} className="flex gap-[2px]">
+          <div className={`h-2.5 w-3 ${FAINT}`} />
+          {r.map((k, j) => (
+            <div key={j} className="h-2.5 flex-1 rounded-[1px]" style={{ background: ['#16a34a', '#ca8a04', '#ea580c', '#dc2626'][j], opacity: k }} />
+          ))}
+        </div>
+      ))}
+    </Frame>
+  ),
+  forecast: () => (
+    <Frame className="items-center justify-center">
+      <svg viewBox="0 0 60 30" className="h-full w-full" preserveAspectRatio="none">
+        <path d="M38,14 L60,2 L60,18 L38,20 Z" fill="#c7d2fe" opacity="0.7" />
+        <path d="M0,26 L6,22 L12,24 L18,18 L24,20 L30,15 L38,17" stroke="#94a3b8" strokeWidth="1.3" fill="none" />
+        <path d="M38,17 L60,10" stroke="#6366f1" strokeWidth="1.8" strokeDasharray="3 2" fill="none" />
+      </svg>
+    </Frame>
+  ),
+  seasonal: () => (
+    <Frame className="justify-center">
+      <div className="relative flex h-full items-center gap-[2px]">
+        <div className="absolute inset-x-0 top-1/2 h-px bg-slate-300" />
+        {[30, -20, 10, -40, -10, 25, 45, 15, -25, 35, 20, -15].map((v, i) => (
+          <div key={i} className="relative h-full flex-1">
+            <div className="absolute inset-x-0 rounded-[1px]" style={{ [v > 0 ? 'bottom' : 'top']: '50%', height: `${Math.abs(v)}%`, background: v > 0 ? '#10b981' : '#f87171' }} />
+          </div>
+        ))}
+      </div>
+    </Frame>
+  ),
+  yoy: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end gap-[3px]">
+        {[[50, 60], [70, 65], [55, 75], [80, 90], [60, 0]].map(([a, b], i) => (
+          <div key={i} className="flex h-full flex-1 items-end gap-px">
+            <div className={`flex-1 ${FAINT}`} style={{ height: `${a}%` }} />
+            <div className="flex-1 rounded-t-sm bg-indigo-500" style={{ height: `${b}%` }} />
+          </div>
+        ))}
+      </div>
+    </Frame>
+  ),
+  bridge: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end gap-[3px]">
+        {[[0, 55, '#64748b'], [55, 75, '#10b981'], [75, 85, '#10b981'], [70, 85, '#f87171'], [0, 70, '#64748b']].map(([lo, hi, c], i) => (
+          <div key={i} className="relative h-full flex-1">
+            <div className="absolute inset-x-0 rounded-[1px]" style={{ bottom: `${lo}%`, height: `${hi - lo}%`, background: c }} />
+          </div>
+        ))}
+      </div>
+    </Frame>
+  ),
+  venn: () => (
+    <Frame className="items-center justify-center">
+      <svg viewBox="0 0 60 34" className="h-full w-full">
+        <circle cx="23" cy="17" r="14" fill="#6366f1" opacity="0.25" stroke="#6366f1" strokeOpacity="0.5" />
+        <circle cx="37" cy="17" r="14" fill="#0ea5e9" opacity="0.25" stroke="#0ea5e9" strokeOpacity="0.5" />
+        <text x="30" y="20" textAnchor="middle" style={{ fontSize: 8, fontWeight: 700 }} fill="#0f172a">
+          12
+        </text>
+      </svg>
+    </Frame>
+  ),
+  control: () => (
+    <Frame className="items-center justify-center">
+      <svg viewBox="0 0 60 30" className="h-full w-full" preserveAspectRatio="none">
+        <path d="M0,6 L60,6 M0,24 L60,24" stroke="#ef4444" strokeDasharray="2 2" strokeWidth="0.7" />
+        <path d="M0,15 L60,15" stroke="#94a3b8" strokeDasharray="2 2" strokeWidth="0.7" />
+        <path d="M0,16 L8,13 L16,17 L24,14 L32,3 L40,15 L48,18 L56,13 L60,15" stroke="#6366f1" strokeWidth="1.3" fill="none" />
+        <circle cx="32" cy="3" r="2" fill="#ef4444" />
+      </svg>
+    </Frame>
+  ),
+  anomalies: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[['#ef4444', 'bg-rose-100'], ['#ef4444', 'bg-emerald-100'], ['', 'bg-slate-100'], ['', 'bg-slate-100']].map(([dot, badge], i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="h-1.5 w-1.5 rounded-full" style={{ background: dot || 'transparent' }} />
+          <div className={`h-1.5 flex-1 ${FAINT}`} />
+          <div className={`h-1.5 w-3 rounded-full ${badge}`} />
+        </div>
+      ))}
+    </Frame>
+  ),
+  percentiles: () => (
+    <Frame className="justify-center">
+      <div className="relative h-4 w-full">
+        <div className="absolute inset-x-0 top-1/2 h-px bg-slate-300" />
+        <div className="absolute top-[35%] h-[30%] rounded-full bg-slate-200" style={{ left: '10%', width: '75%' }} />
+        <div className="absolute top-[15%] h-[70%] rounded-sm bg-indigo-400" style={{ left: '28%', width: '35%' }} />
+        <div className="absolute inset-y-0 w-0.5 bg-slate-900" style={{ left: '42%' }} />
+      </div>
+    </Frame>
+  ),
+  due: () => (
+    <Frame className="justify-center">
+      <div className="grid grid-cols-4 gap-[3px]">
+        {['bg-rose-100', 'bg-amber-100', 'bg-sky-100', 'bg-slate-100'].map((c, i) => (
+          <div key={i} className={`h-5 rounded-sm ${c}`} />
+        ))}
+      </div>
+      <div className={`mt-1 h-1 w-full ${FAINT}`} />
+      <div className={`mt-0.5 h-1 w-4/5 ${FAINT}`} />
+    </Frame>
+  ),
+  anniversary: () => (
+    <Frame className="justify-center gap-[3px]">
+      {['🎉', '', ''].map((e, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="w-2 text-[7px] leading-none">{e}</div>
+          <div className={`h-1.5 flex-1 ${FAINT}`} />
+          <div className="h-1.5 w-2.5 rounded-sm bg-indigo-100" />
+        </div>
+      ))}
+    </Frame>
+  ),
+  journey: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[100, 70, 45, 30].map((w, i) => (
+        <div key={i} className="flex h-2 justify-start">
+          <div className="h-full rounded-sm bg-indigo-500" style={{ width: `${w}%`, opacity: 1 - i * 0.15 }} />
+        </div>
+      ))}
+    </Frame>
+  ),
+  podium: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end justify-center gap-[3px]">
+        {[[70, '#94a3b8'], [100, '#f59e0b'], [50, '#b45309']].map(([h, c], i) => (
+          <div key={i} className="w-1/4 rounded-t-sm" style={{ height: `${h}%`, background: c }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  punchcard: () => (
+    <Frame className="justify-center gap-[3px]">
+      {[0, 1, 2, 3].map((r) => (
+        <div key={r} className="flex items-center justify-between">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((c) => {
+            const k = ((r * 8 + c) * 29) % 7
+            return <div key={c} className="rounded-full bg-indigo-500" style={{ width: 2 + k, height: 2 + k, opacity: 0.3 + k / 10 }} />
+          })}
+        </div>
+      ))}
+    </Frame>
+  ),
+  momentum: () => (
+    <Frame className="justify-center gap-1">
+      <div className="flex items-center gap-1 rounded-sm bg-emerald-50 px-1 py-0.5">
+        <span className="text-[9px] leading-none">🚀</span>
+        <div className="h-1.5 flex-1 rounded-sm bg-emerald-300" />
+      </div>
+      <svg viewBox="0 0 60 14" className="h-3 w-full" preserveAspectRatio="none">
+        <path d="M0,12 L10,11 L20,10 L30,10 L40,7 L50,5 L60,2" stroke="#6366f1" strokeWidth="1.5" fill="none" />
+      </svg>
+    </Frame>
+  ),
+  marimekko: () => (
+    <Frame className="justify-center">
+      <div className="flex h-full gap-px">
+        {[[40, [50, 30, 20]], [30, [30, 40, 30]], [20, [60, 20, 20]], [10, [40, 40, 20]]].map(([w, parts], i) => (
+          <div key={i} className="flex flex-col-reverse gap-px" style={{ width: `${w}%` }}>
+            {parts.map((h, j) => (
+              <div key={j} style={{ height: `${h}%`, background: ['#4F46E5', '#0EA5E9', '#10B981'][j] }} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </Frame>
+  ),
+  monthcal: () => (
+    <Frame className="justify-center">
+      <div className="grid grid-cols-7 gap-[2px]">
+        {Array.from({ length: 28 }, (_, i) => (
+          <div key={i} className="h-1.5 rounded-[1px]" style={{ background: i > 20 ? '#f1f5f9' : `rgba(79,70,229,${0.15 + ((i * 37) % 70) / 100})` }} />
+        ))}
+      </div>
+    </Frame>
+  ),
+  newcomers: () => (
+    <Frame className="justify-end">
+      <div className="flex h-full items-end gap-[3px]">
+        {[[30, 20], [35, 25], [30, 35], [40, 30], [45, 40]].map(([back, fresh], i) => (
+          <div key={i} className="flex h-full flex-1 flex-col justify-end">
+            <div className={FAINT} style={{ height: `${back}%` }} />
+            <div className="bg-indigo-500" style={{ height: `${fresh}%` }} />
+          </div>
+        ))}
+      </div>
+    </Frame>
+  ),
+  chase: () => (
+    <Frame className="justify-center gap-[3px]">
+      {['👑', '2', '3', '4'].map((r, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <div className="w-2 text-center text-[6px] font-bold leading-none text-slate-400">{r}</div>
+          <div className={`h-1.5 flex-1 ${FAINT}`} />
+          <div className={`h-1.5 w-4 rounded-sm ${i ? 'bg-indigo-200' : 'bg-emerald-200'}`} />
+        </div>
+      ))}
+    </Frame>
+  ),
   pyramid: () => (
     <Frame className="items-center justify-center gap-[3px]">
       {[

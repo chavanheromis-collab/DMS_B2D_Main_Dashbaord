@@ -123,7 +123,11 @@ const controls = read('pages/admin/ControlsPanel.jsx')
 test('EVERY widget gets it, because it runs in one place rather than fifteen', () => {
   // The page assembles a widget's rows; that is where a rule about which
   // rows a widget has belongs.
-  assert.equal((dashboard.match(/applyRowConditions\(/g) || []).length, 3)
+  // Four: the rows, the unfiltered rows, and a KPI's rows in the period it
+  // compares with -- the same `rule` each time, so the two periods differ by
+  // the dates alone. See lib/periodCompare.js.
+  assert.equal((dashboard.match(/applyRowConditions\(/g) || []).length, 4)
+  assert.ok(dashboard.includes('applyRowConditions(c.byLabel[widget.tab] || [], rule, widget.tab, dateOrder, headers)'))
   // `rule` is the widget's own, less any conditions a blend already ran on
   // its second tab before the join; `headers` lets a whole-widget condition
   // written on another of its tabs apply here too. See lib/rowConditions.js.

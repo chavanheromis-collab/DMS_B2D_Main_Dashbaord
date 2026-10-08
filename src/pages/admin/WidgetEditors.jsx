@@ -48,6 +48,7 @@ import {
 } from '../../lib/pivotRows'
 import ConditionBuilder from './ConditionBuilder.jsx'
 import EmojiPicker from './EmojiPicker.jsx'
+import { PIVOT_SHOW_AS, showAsOf } from '../../lib/pivotShowAs'
 
 /**
  * Pipeline stages. Each stage is a label + colour + a condition set, so
@@ -1694,6 +1695,21 @@ export function PivotEditor({ widget, cols, set, pageControls = [] }) {
             options={cols}
             placeholder="— column —"
             disabled={!aggNeedsColumn(widget.aggregation || 'count')}
+          />
+        </Field>
+        {/* Figures, or shares of a total -- see lib/pivotShowAs.js. */}
+        <Field
+          label="Show the numbers as"
+          hint={
+            showAsOf({ ...widget, showAs: 'pct_total' }) === 'value'
+              ? 'Shares need a figure that adds up (a count or a sum).'
+              : 'Shading still follows the figure.'
+          }
+        >
+          <Select
+            value={widget.showAs || 'value'}
+            onChange={(v) => set({ showAs: v })}
+            options={PIVOT_SHOW_AS.filter((o) => !(totalsOnly && o.matrixOnly))}
           />
         </Field>
         <div className="grid grid-cols-2 gap-2">

@@ -24,6 +24,9 @@ import {
 import { deltaChip, drawColour, kpiSurface, markColor, themeOf } from '../../lib/kpiThemes'
 import { kpiScale, sizeStyle } from '../../lib/kpiScale'
 import { useElementSize } from '../../hooks/useElementSize'
+import { kpiSeries, kpiValue } from '../../lib/kpiValue'
+import { changeOf, changeText, changeTone } from '../../lib/periodCompare'
+import Sparkline from './Sparkline.jsx'
 
 /**
  * A KPI's mark.
@@ -148,6 +151,11 @@ export default function KpiWidget({
   // its own contents. See heightOf in lib/kpiScale.js: measuring a
   // height that the text itself decides is a loop.
   fillHeight = false,
+  // The same card's rows in the period before, when it compares with one --
+  // `{ rows, rowsByTab, label }`, or `{ none: true }` with no date filter
+  // set. See lib/periodCompare.js.
+  comparison = null,
+  dateOrder = 'DMY',
 }) {
   const isConversion = !!widget.secondaryTab
 
@@ -593,6 +601,18 @@ export default function KpiWidget({
         </>
       )}
 
+      {/* Against the period before, and how it moved -- the two things a
+          figure on its own cannot say. Below every shape alike. */}
+      <KpiTrend
+        widget={widget}
+        value={value}
+        rows={rows}
+        comparison={comparison}
+        dateOrder={dateOrder}
+        color={color}
+        muted={surface.muted}
+      />
+
       {isFiltered ? (
         <>
           <div className="relative mt-2 h-1 overflow-hidden rounded-full bg-slate-100">
@@ -841,6 +861,56 @@ function RoundKpi({
           }`}
           style={{ color }}
         />
+      )}
+    </div>
+  )
+}
+
+/**
+ * The line under a KPI: how it compares with the period before, and a
+ * small trend line of the same figure along a date column. Each only when
+ * the admin switched it on; nothing at all otherwise, so a card nobody
+ * changed looks exactly as it did.
+ */
+function KpiTrend({ widget, value, rows, comparison, dateOrder, color, muted }) {
+  const previous = useMemo(() => {
+    if (!comparison?.rows) return null
+    return kpiValue(widget, comparison.rows, comparison.rowsByTab?.[widget.secondaryTab] || [])
+  }, [widget, comparison])
+  const series = useMemo(
+    () => (widget.sparkColumn ? kpiSeries(widget, rows, { dateColumn: widget.sparkColumn, grain: widget.sparkGrain || 'day', dateOrder }) : []),
+    [widget, rows, dateOrder]
+  )
+  const change = previous === null ? null : changeOf(value, previous)
+  const tone = changeTone(change, widget.compareGood || 'up')
+  const fmt = (n) => formatNumber(n, widget.secondaryTab ? 'percent' : widget.format, widget.secondaryTab ? 'percent' : widget.aggregation)
+  if (!comparison && series.length < 2) return null
+  return (
+    <div className="relative mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {comparison?.none && (
+        <span className="widget-caption text-[10px] text-slate-400" style={{ color: muted || undefined }}>
+          Set a date range to compare
+        </span>
+      )}
+      {change && (
+        <span
+          className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+            tone === 'good' ? 'bg-emerald-50 text-emerald-700' : tone === 'bad' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'
+          }`}
+          title={`${fmt(previous)} ${comparison.label}`}
+        >
+          {changeText(change, fmt)}
+        </span>
+      )}
+      {change && (
+        <span className="widget-caption min-w-0 truncate text-[10px] text-slate-400" style={{ color: muted || undefined }}>
+          {comparison.label} · {fmt(previous)}
+        </span>
+      )}
+      {series.length >= 2 && (
+        <span className="ml-auto shrink-0" title={`${widget.title || 'Trend'} by ${widget.sparkGrain || 'day'}`}>
+          <Sparkline values={series} color={color} width={88} height={22} />
+        </span>
       )}
     </div>
   )

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { widgetSubset } from '../../lib/crossFilter'
+import { formatShare, matrixText, shareOf, showAsOf } from '../../lib/pivotShowAs'
 import ExportButton from '../ExportButton.jsx'
 import {
   asPercent,
@@ -797,6 +798,12 @@ export function PivotWidget({
 
   const max = useMemo(() => Math.max(1, ...matrix.flat()), [matrix])
   const color = widget.color || '#4F46E5'
+  // Figures, or shares of a total -- see lib/pivotShowAs.js.
+  const showAs = showAsOf(widget, { matrix: true })
+  const cellText = (kind, v, rowTotal, colTotal) =>
+    matrixText(showAs, kind, { v, rowTotal, colTotal, grand: grandTotal }, (n) =>
+      formatNumber(n, widget.format, widget.aggregation)
+    )
 
   /**
    * Every part of a composite label has to become its own condition, or a
@@ -979,7 +986,7 @@ export function PivotWidget({
                           style={{ backgroundColor: v > 0 ? `${color}${toHex(v / max)}` : undefined }}
                           title={v > 0 ? `${r} × ${c} — click to filter` : undefined}
                         >
-                          {v > 0 ? formatNumber(v, widget.format, widget.aggregation) : <span className="text-slate-200">·</span>}
+                          {v > 0 ? cellText('cell', v, rowTotals[ri], colTotals[ci]) : <span className="text-slate-200">·</span>}
                         </td>
                       )
                     })}
@@ -993,7 +1000,7 @@ export function PivotWidget({
                         : undefined
                     }
                   >
-                    {formatNumber(rowTotals[ri], widget.format, widget.aggregation)}
+                    {cellText('rowTotal', rowTotals[ri], rowTotals[ri], null)}
                   </td>
                 </tr>
               ))}
@@ -1002,11 +1009,11 @@ export function PivotWidget({
                 {!totalsOnly &&
                   colTotals.map((t, i) => (
                     <td key={i} className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-700">
-                      {formatNumber(t, widget.format, widget.aggregation)}
+                      {cellText('colTotal', t, null, t)}
                     </td>
                   ))}
                 <td className="px-2 py-1.5 text-right font-bold tabular-nums text-slate-800">
-                  {formatNumber(grandTotal, widget.format, widget.aggregation)}
+                  {cellText('grand', grandTotal, null, null)}
                 </td>
               </tr>
             </tbody>
@@ -1047,6 +1054,10 @@ function PivotTree({ tree, widget, measures, color, onDrill }) {
   // a list of one, which is the single Total column this always drew.
   const cols = measures?.length ? measures : [{ id: 'v0', label: widget.valueLabel || 'Total', format: widget.format }]
   const many = cols.length > 1
+  // Shares of the grand total, for a single figure that adds up -- see
+  // lib/pivotShowAs.js. Several values each have their own total and stay
+  // as figures.
+  const asShare = !many && showAsOf(widget, { matrix: false }) === 'pct_total'
 
   return (
     <div className="max-h-[460px] overflow-auto rounded-lg border border-slate-100">
@@ -1106,7 +1117,9 @@ function PivotTree({ tree, widget, measures, color, onDrill }) {
                       <span className="block max-w-[240px] truncate">{part}</span>
                       {showSubtotals && !isLeaf && (
                         <span className="mt-0.5 block text-[10px] font-normal tabular-nums text-slate-400">
-                          {formatNumber(row.subtotals[level], widget.format, widget.aggregation)}
+                          {asShare
+                            ? formatShare(shareOf(row.subtotals[level], tree.grandTotal))
+                            : formatNumber(row.subtotals[level], widget.format, widget.aggregation)}
                         </span>
                       )}
                     </td>
@@ -1147,7 +1160,11 @@ function PivotTree({ tree, widget, measures, color, onDrill }) {
                           }}
                         />
                       )}
-                      <span className="relative">{formatNumber(v, m.format || widget.format, m.aggregation || widget.aggregation)}</span>
+                      <span className="relative">
+                        {asShare
+                          ? formatShare(shareOf(v, tree.grandTotal))
+                          : formatNumber(v, m.format || widget.format, m.aggregation || widget.aggregation)}
+                      </span>
                     </td>
                   )
                 })}
@@ -1165,11 +1182,13 @@ function PivotTree({ tree, widget, measures, color, onDrill }) {
                     the column: a column of averages does not add up to an
                     average. The single-measure total keeps the number it
                     always had. */}
-                {formatNumber(
-                  many ? tree.grandTotals?.[mi] ?? 0 : tree.grandTotal,
-                  m.format || widget.format,
-                  m.aggregation || widget.aggregation
-                )}
+                {asShare
+                  ? formatShare(100)
+                  : formatNumber(
+                      many ? tree.grandTotals?.[mi] ?? 0 : tree.grandTotal,
+                      m.format || widget.format,
+                      m.aggregation || widget.aggregation
+                    )}
               </td>
             ))}
           </tr>

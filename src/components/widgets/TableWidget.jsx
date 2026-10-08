@@ -75,6 +75,7 @@ import {
   toDateInput,
   withoutInvalid,
 } from '../../lib/inputRules'
+import { TOTAL_KINDS, TOTAL_PREFIX, formatTotal, tableTotals } from '../../lib/tableTotals'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -500,6 +501,13 @@ export default function TableWidget({
   const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize))
   const safePage = Math.min(page, pageCount - 1)
   const pageRows = sorted.slice(safePage * pageSize, safePage * pageSize + pageSize)
+
+  // The line under the table: every row the filters have left, added up --
+  // not the page on screen. See lib/tableTotals.js.
+  const totals = useMemo(
+    () => (widget.totalsRow ? tableTotals(sorted, columns, widget.columnTotals) : null),
+    [widget.totalsRow, widget.columnTotals, sorted, columns]
+  )
 
   function toggleSort(col, additive) {
     setSorts((current) => {
@@ -1460,6 +1468,41 @@ export default function TableWidget({
                   </tr>
                 )}
               </tbody>
+              {totals && sorted.length > 0 && (
+                // Held at the bottom of the scrolling box, so the total is
+                // in sight however far down the table somebody is.
+                <tfoot className="sticky bottom-0 z-10 bg-slate-50/95 backdrop-blur">
+                  <tr className="border-t-2 border-slate-300 text-sm">
+                    {selectable && <td className="px-2 py-1.5" />}
+                    {showNotes && <td className="px-2 py-1.5" />}
+                    {showShare && <td className="px-2 py-1.5" />}
+                    {hasDownloadColumn && <td className="px-2 py-1.5" />}
+                    {columns.map((col, i) => {
+                      const t = totals[col]
+                      return (
+                        <td
+                          key={col}
+                          className={`whitespace-nowrap px-2 py-1.5 tabular-nums ${
+                            t ? 'text-right font-semibold text-slate-800' : 'text-[11px] font-semibold text-slate-500'
+                          }`}
+                          title={t ? `${TOTAL_KINDS.find((k) => k.value === t.kind)?.label || ''} of ${sorted.length.toLocaleString('en-IN')} rows` : undefined}
+                        >
+                          {t ? (
+                            <>
+                              {TOTAL_PREFIX[t.kind] && (
+                                <span className="mr-1 text-[10px] font-normal text-slate-400">{TOTAL_PREFIX[t.kind]}</span>
+                              )}
+                              {formatTotal(t.value)}
+                            </>
+                          ) : i === 0 ? (
+                            `Total · ${sorted.length.toLocaleString('en-IN')} rows`
+                          ) : null}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                </tfoot>
+              )}
             </table>
             )}
           </div>

@@ -155,6 +155,16 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Groups of people: userGroups/{groupId} -- a name, a colour, member
+    // uids and the pages the group opens. Admins only, both ways. A group
+    // grants nothing by itself: the Users panel writes the ordinary
+    // access/{uid}_{pageId} grant for each member, so nothing a reader or
+    // the server checks ever has to trust this collection. See
+    // lib/userGroups.js.
+    match /userGroups/{groupId} {
+      allow read, write: if isAdmin();
+    }
+
     // Workspace-wide settings. Today that's `settings/entrance` -- the brand
     // wordmark and the campaign / achievement cards on the splash screen.
     //

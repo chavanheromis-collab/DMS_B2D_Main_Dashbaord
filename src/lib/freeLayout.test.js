@@ -926,7 +926,8 @@ test('a selection cannot outlive the widgets in it', () => {
 
 test('escape lets go, and so does leaving arrange mode', () => {
   const canvas = canvasSrc()
-  assert.ok(canvas.includes("if (event.key === 'Escape') setSelection(new Set())"))
+  // Escape is read by selectionKeyAction (see bulkDelete.test.js) as 'clear'.
+  assert.ok(canvas.includes("if (action === 'clear') setSelection(new Set())"))
   assert.ok(canvas.includes('if (!free) setSelection(new Set())'))
 })
 

@@ -320,6 +320,28 @@ export function toggle(selection, id, additive = false) {
 }
 
 /**
+ * What a key press means to the widgets chosen on an arranged page.
+ *
+ *   'delete'  Delete or Backspace, with something chosen
+ *   'all'     Ctrl/Cmd+A -- every widget on the page
+ *   'clear'   Escape
+ *
+ * Never while somebody is typing: Backspace in a search box is a letter
+ * rubbed out, not three charts thrown away, and Ctrl+A in one selects its
+ * text. Hence the target check before anything else.
+ */
+export function selectionKeyAction(event, chosen = 0) {
+  const target = event?.target
+  const tag = String(target?.tagName || '').toLowerCase()
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return null
+  if (event.key === 'Escape') return 'clear'
+  const mod = event.ctrlKey || event.metaKey
+  if (mod && !event.altKey && !event.shiftKey && String(event.key).toLowerCase() === 'a') return 'all'
+  if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey && chosen > 0) return 'delete'
+  return null
+}
+
+/**
  * Where a widget ends up after one of its eight handles is dragged.
  *
  * A north or west handle moves the far edge as well as the size, which is

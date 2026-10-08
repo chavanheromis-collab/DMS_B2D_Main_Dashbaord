@@ -140,10 +140,18 @@ test('every widget renders the element the look is applied to', () => {
     // draws are records, not widgets.
     'CardGrid.jsx',
   ])
+  // Widgets whose card is drawn by a shared shell in another file: the
+  // second twenty decision visuals use MoreVisuals.jsx's Shell, which is
+  // checked here as MoreVisuals.jsx -- so they import it rather than draw one.
+  const shelled = new Set(['ExtraVisuals.jsx'])
   const missing = []
   for (const file of fs.readdirSync(dir)) {
     if (!file.endsWith('.jsx') || skip.has(file)) continue
     const text = fs.readFileSync(path.join(dir, file), 'utf8')
+    if (shelled.has(file)) {
+      if (!/import \{[^}]*\bShell\b[^}]*\} from '\.\/MoreVisuals\.jsx'/.test(text) || !text.includes('<Shell')) missing.push(file)
+      continue
+    }
     // Plain strings rather than a regex spanning a template literal, which
     // is a regex nobody can read. Three shapes are all a card:
     //

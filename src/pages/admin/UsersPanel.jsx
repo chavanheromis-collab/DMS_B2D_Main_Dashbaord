@@ -53,6 +53,9 @@ import {
   pasteInto,
   pasteNote,
 } from '../../lib/accessClipboard'
+import { inGroupFilter, sectionsByGroup } from '../../lib/userGroups'
+import { useUserGroups } from '../../hooks/useUserGroups'
+import { GroupChips, GroupDot, GroupStrip, GroupsManager } from './UserGroups.jsx'
 
 /**
  * Who can see what, across every page in the workspace.
@@ -186,6 +189,12 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
     )
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
+  // Groups: which one the list is narrowed to ('' everyone, 'none' the
+  // ungrouped), whether it is cut into a section per group, and the
+  // manager dialog -- open on a group, or seeded with people to put in one.
+  const [groupFilter, setGroupFilter] = useState('')
+  const [sectioned, setSectioned] = useState(false)
+  const [managing, setManaging] = useState(null)
 
   useEffect(
     () => onSnapshot(collection(db, 'users'), (snap) => setUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })))),
@@ -244,7 +253,7 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
   const closeImport = useCallback(() => setImporting(false), [])
   const waiting = users.filter((u) => statusOf(u) === 'pending').length
 
-  const sorted = useMemo(() => {
+  const ordered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return [...base]
       .filter((u) => status === 'all' || statusOf(u) === status)
@@ -274,7 +283,6 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
   const bulkPages = (canView) => targets.forEach((id) => setAllPages(id, canView))
   const bulkCopy = (sourceUid) => targets.forEach((id) => id !== sourceUid && copyFrom(id, sourceUid))
 
-  const allPicked = sorted.length > 0 && sorted.every((u) => picked.includes(u.id))
   const togglePick = (id) =>
     setPicked((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id]))
   const saveAccess = (uid, pageId, next) => {
@@ -298,6 +306,22 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
     if (next?.canView === false) deleteDoc(doc(db, NOTE_REACH, uid)).catch(() => {})
     return setDoc(doc(db, 'access', accessId(uid, pageId)), stripUndefined(next), { merge: true })
   }
+
+  // --- groups of people ------------------------------------------------
+  // Granting through a group is granting through `saveAccess`, one person
+  // and one page at a time -- see lib/userGroups.js for why.
+  const groupApi = useUserGroups({ users, accessMap, accessIdOf: accessId, saveAccess, pages: allPages })
+  const { groups, loaded: groupsLoaded, error: groupsError, addMembers, removeMembers } = groupApi
+  const sorted = useMemo(() => inGroupFilter(ordered, groups, groupFilter), [ordered, groups, groupFilter])
+  // A filter on a group that has just been deleted would hide everybody.
+  useEffect(() => {
+    if (groupFilter && groupFilter !== 'none' && !groups.some((g) => g.id === groupFilter)) setGroupFilter('')
+  }, [groups, groupFilter])
+  const sections = useMemo(
+    () => (sectioned && groups.length ? sectionsByGroup(sorted, groups) : [{ group: undefined, users: sorted }]),
+    [sectioned, groups, sorted]
+  )
+  const allPicked = sorted.length > 0 && sorted.every((u) => picked.includes(u.id))
 
   // --- bringing people in and taking them out -----------------------------
 
@@ -581,6 +605,34 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
         </div>
       </div>
 
+      {groupsLoaded && (
+        <GroupStrip
+          groups={groups}
+          base={ordered}
+          filter={groupFilter}
+          onFilter={(id) => {
+            setGroupFilter(id)
+            setExpanded(null)
+          }}
+          sectioned={sectioned}
+          onSectioned={setSectioned}
+          onManage={() => setManaging({ startWith: groupFilter && groupFilter !== 'none' ? groupFilter : null })}
+          error={groupsError}
+        />
+      )}
+
+      {managing && (
+        <GroupsManager
+          api={groupApi}
+          users={users}
+          spaces={spaces}
+          pages={allPages}
+          startWith={managing.startWith}
+          seedMembers={managing.seed || []}
+          onClose={() => setManaging(null)}
+        />
+      )}
+
       {/* Only when something is selected, so it costs no room the rest of
           the time -- and sticky, because the people it acts on are the ones
           you scrolled past to pick them. */}
@@ -653,6 +705,40 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
               className="w-52"
             />
           </div>
+
+          {/* Groups. Adding gives the group's pages straight away; taking
+              out asks before taking any pages back. */}
+          {!groupsError && groupsLoaded && (
+            <>
+              <span className="h-4 w-px bg-indigo-200" />
+              <Select
+                value=""
+                onChange={(v) => {
+                  if (v === '__new') setManaging({ seed: picked })
+                  else if (v) addMembers(v, picked)
+                }}
+                options={[
+                  { value: '', label: 'Add to group…' },
+                  ...groups.map((g) => ({ value: g.id, label: g.name })),
+                  { value: '__new', label: '+ New group with these…' },
+                ]}
+                className="w-40"
+              />
+              {groups.some((g) => picked.some((id) => g.members.includes(id))) && (
+                <Select
+                  value=""
+                  onChange={(v) => v && removeMembers(v, picked)}
+                  options={[
+                    { value: '', label: 'Take out of group…' },
+                    ...groups
+                      .filter((g) => picked.some((id) => g.members.includes(id)))
+                      .map((g) => ({ value: g.id, label: g.name })),
+                  ]}
+                  className="w-40"
+                />
+              )}
+            </>
+          )}
 
           {view === 'space' && (
             <Btn
@@ -746,9 +832,40 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
                 </td>
               </tr>
             )}
-            {sorted.map((u) => {
+            {sections.map((section) => (
+              <Fragment key={section.group === undefined ? 'everyone' : section.group?.id || 'ungrouped'}>
+                {/* A section's heading, when the list is cut by group: who
+                    it is, how many, and one click to pick them all for the
+                    bulk bar above. */}
+                {section.group !== undefined && (
+                  <tr className="border-b border-slate-100 bg-slate-50/80">
+                    <td colSpan={7} className="px-1 py-1.5">
+                      <div className="flex items-center gap-2 text-[11px]">
+                        {section.group ? <GroupDot color={section.group.color} size={9} /> : null}
+                        <span className="font-semibold text-slate-700">{section.group ? section.group.name : 'Not in a group'}</span>
+                        <span className="tabular-nums text-slate-400">{section.users.length}</span>
+                        {section.group && <span className="text-slate-400">· opens {section.group.pages.length} pages</span>}
+                        <button
+                          onClick={() => setPicked((all) => [...new Set([...all, ...section.users.map((x) => x.id)])])}
+                          className="ml-auto text-indigo-600 underline"
+                        >
+                          Select these
+                        </button>
+                        {section.group && (
+                          <button onClick={() => setManaging({ startWith: section.group.id })} className="text-indigo-600 underline">
+                            Edit group
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+            {section.users.map((u) => {
               const granted = pages.filter((p) => accessMap[accessId(u.id, p.id)]?.canView)
-              const open = expanded === u.id
+              // Somebody in two groups is drawn twice when the list is cut
+              // by group; opening one copy should not open the other.
+              const rowKey = `${section.group?.id || ''}:${u.id}`
+              const open = expanded === rowKey
               const chosen = picked.includes(u.id)
               const face = avatarSpec(u.name || u.email, u.id)
 
@@ -806,6 +923,14 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
                               aria-label={`Work role of ${u.name || u.email}`}
                             />
                           </div>
+                          {/* Their groups -- click one to see only it. */}
+                          <GroupChips
+                            uid={u.id}
+                            groups={groups}
+                            onAdd={addMembers}
+                            onRemove={removeMembers}
+                            onFilter={setGroupFilter}
+                          />
                           {/* Which dashboards this person is in -- the
                               directory's one question about them that no
                               other column answers. */}
@@ -941,7 +1066,7 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
                           <Trash2 size={13} />
                         </button>
                       )}
-                      <Btn onClick={() => setExpanded(open ? null : u.id)}>
+                      <Btn onClick={() => setExpanded(open ? null : rowKey)}>
                         <ChevronDown size={12} className={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
                         {open ? 'Hide' : 'Pages'}
                       </Btn>
@@ -1172,6 +1297,8 @@ export default function UsersPanel({ pages: spacePages = [], allPages = spacePag
                 </Fragment>
               )
             })}
+              </Fragment>
+            ))}
 
             {sorted.length === 0 && (
               <tr>

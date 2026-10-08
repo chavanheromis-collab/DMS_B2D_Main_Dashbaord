@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { PIE_CHART_TYPES } from '../../lib/config.js'
 import {
   Area,
@@ -47,6 +47,8 @@ import {
   waterfallData,
 } from '../../lib/chartOptions'
 import { resolvedBands, trendIsDrawable, trendLabel, withAnalytics } from '../../lib/chartAnalytics'
+import { chartLevels, clickedName, levelWidget, rowsAlongPath } from '../../lib/chartLevels'
+import { normalizeCrossFilter } from '../../lib/crossFilter'
 
 // ---------------------------------------------------------------------
 // Clicking a chart
@@ -335,14 +337,16 @@ function TreemapCell(props) {
  * styles. It only ever knows a tab name and column names, so it works on
  * whatever tab the admin points it at.
  */
-export default function ChartWidget({
+function ChartBody({
   canExport = false,
   dateOrder = 'DMY',
   // The page's and the widget's drawing settings, already merged. Only the
   // handful CSS cannot reach are read here -- everything else arrives as a
   // custom property on the wrapper and needs no prop at all.
   chartVisuals = null,
-  fillHeight = false, widget, rows, unfilteredRows, tabError, crossFilters = [], onCrossFilter }) {
+  fillHeight = false, widget, rows, unfilteredRows, tabError, crossFilters = [], onCrossFilter,
+  // The trail back up a drill -- see ChartWidget below.
+  drillBar = null }) {
   const type = widget.chartType || 'bar'
   const caps = chartCaps(type)
   const source = widget.ignoreFilters ? unfilteredRows : rows
@@ -1163,6 +1167,7 @@ export default function ChartWidget({
             {widget.ignoreFilters && ' · unfiltered'}
             {onCrossFilter && ' · click to drill in'}
           </p>
+          {drillBar}
         </div>
         {canExport && (
           <ExportButton
@@ -1243,5 +1248,77 @@ export default function ChartWidget({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * A chart, able to drill: with `drillColumns` set, a click goes one level
+ * down -- Model, then Variant, then Colour -- with a trail back up; the last
+ * level filters the page as a click always has. Without them it is exactly
+ * the chart it was. See lib/chartLevels.js.
+ */
+export default function ChartWidget(props) {
+  const { widget, rows, unfilteredRows, onCrossFilter } = props
+  const levels = chartLevels(widget)
+  const [path, setPath] = useState([])
+  // A different set of levels is a different chart: start from the top.
+  const levelsKey = levels.join('|')
+  useEffect(() => setPath([]), [levelsKey])
+
+  const depth = Math.min(path.length, Math.max(0, levels.length - 1))
+  const here = useMemo(() => path.slice(0, depth), [path, depth])
+  const shown = useMemo(() => levelWidget(widget, depth), [widget, depth])
+  const levelRows = useMemo(() => rowsAlongPath(rows, here, widget.tab), [rows, here, widget.tab])
+  const levelUnfiltered = useMemo(() => rowsAlongPath(unfilteredRows, here, widget.tab), [unfilteredRows, here, widget.tab])
+
+  if (levels.length < 2) return <ChartBody {...props} />
+
+  const last = depth >= levels.length - 1
+  // Above the last level a click goes down; a click that names no single
+  // value (a binned range) still filters the page.
+  const onClick = last
+    ? onCrossFilter
+    : (cf) => {
+        const name = clickedName(cf)
+        if (name === null) return onCrossFilter?.(cf)
+        setPath([...here, { name, column: levels[depth], cf: normalizeCrossFilter(cf) }])
+        if (widget.drillFiltersPage) onCrossFilter?.(cf)
+      }
+
+  const drillBar = (
+    <nav className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]" aria-label="Drill path">
+      <button
+        onClick={() => setPath([])}
+        disabled={depth === 0}
+        className={depth === 0 ? 'font-semibold text-slate-600' : 'text-indigo-600 hover:underline'}
+      >
+        All {levels[0]}
+      </button>
+      {here.map((step, i) => (
+        <span key={`${step.column}-${i}`} className="flex items-center gap-1">
+          <span className="text-slate-300">›</span>
+          <button
+            onClick={() => setPath(here.slice(0, i + 1))}
+            disabled={i === depth - 1}
+            className={i === depth - 1 ? 'font-semibold text-slate-600' : 'text-indigo-600 hover:underline'}
+            title={`${step.column}: ${step.name}`}
+          >
+            {step.name}
+          </button>
+        </span>
+      ))}
+      <span className="text-slate-400">· by {levels[depth]}{last ? '' : ' — click to go deeper'}</span>
+    </nav>
+  )
+
+  return (
+    <ChartBody
+      {...props}
+      widget={shown}
+      rows={levelRows}
+      unfilteredRows={levelUnfiltered}
+      onCrossFilter={onClick}
+      drillBar={drillBar}
+    />
   )
 }
