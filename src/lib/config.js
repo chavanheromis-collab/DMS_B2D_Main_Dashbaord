@@ -49,6 +49,7 @@ export const WIDGET_TYPES = [
   // Metrics -- several numbers in one card, and numbers against a target
   // -------------------------------------------------------------------
   { value: 'stat', label: 'Stat Grid', icon: '🔢', hint: 'Several KPIs in one card, each with its own change and sparkline' },
+  { value: 'flipcard', label: 'Flip Card', icon: '🃏', hint: 'Two sides of one card — totals on the front, details on the back, with a status. One card, or one per customer' },
   { value: 'bullet', label: 'Bullet Chart', icon: '📍', hint: 'Actual against target on one line, with good / fair / poor bands' },
   { value: 'movers', label: 'Top Movers', icon: '↕️', hint: 'What grew and what fell the most between two periods' },
   { value: 'waffle', label: 'Waffle / Pictogram', icon: '🧇', hint: 'A hundred squares, so a share is counted rather than judged' },

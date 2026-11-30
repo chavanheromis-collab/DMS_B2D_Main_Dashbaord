@@ -26,6 +26,7 @@ import { DEFAULT_SPIN } from './spin360.js'
 import { DEFAULT_PROCESS, DEFAULT_PYRAMID, DEFAULT_RINGS } from './infographics.js'
 import { DEFAULT_AGEING, DEFAULT_PACE, DEFAULT_TILES } from './visualWidgets.js'
 import { VISUALS, visualDefaults } from './visualRegistry.js'
+import { flipDefaults } from './flipCard.js'
 
 // ---------------------------------------------------------------------
 // A new widget, ready to look at
@@ -463,6 +464,13 @@ export function makeWidget({ type = 'table', tab, name, cols = [], kpiCount = 0 
     Object.assign(base, {
       width: 'half',
       ...visualDefaults(type, cols, { name, isDate: looksLikeDateColumn, groupColumn: tileGroupColumn }),
+    })
+  } else if (type === 'flipcard') {
+    Object.assign(base, {
+      ...flipDefaults(cols, looksLikeDateColumn),
+      title: `${name} flip card`,
+      width: 'third',
+      color: PALETTE[0],
     })
   } else if (type === 'ageing') {
     // The first date column is the likeliest "since" -- stock-in, enquiry.

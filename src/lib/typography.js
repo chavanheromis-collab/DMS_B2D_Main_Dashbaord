@@ -214,6 +214,7 @@ const FIGURE = new Set([
   'bullet',
   'countdown',
   'stat',
+  'flipcard',
   'scorecard',
   'movers',
   'ageing',

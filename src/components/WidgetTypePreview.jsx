@@ -496,6 +496,18 @@ const SKETCHES = {
       <div className={`mx-auto h-1 w-16 ${FAINT}`} />
     </Frame>
   ),
+  flipcard: () => (
+    <Frame className="justify-center">
+      <div className="relative mx-auto h-14 w-24">
+        <div className="absolute right-0 top-0 h-11 w-16 rounded-md bg-indigo-200" />
+        <div className="absolute bottom-0 left-0 flex h-11 w-[4.5rem] flex-col justify-center gap-1 rounded-md border border-slate-200 bg-white px-1.5">
+          <div className="h-2 w-3/5 rounded-sm bg-indigo-500" />
+          <div className={`h-1 w-full ${FAINT}`} />
+          <div className="h-1.5 w-5 rounded-full bg-emerald-400" />
+        </div>
+      </div>
+    </Frame>
+  ),
   ageing: () => (
     <Frame className="justify-center gap-1.5">
       <div className="flex h-2.5 w-full overflow-hidden rounded-full">

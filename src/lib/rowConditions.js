@@ -187,7 +187,7 @@ export function widgetTabs(widget) {
  * rows, and offering "whole widget" there would be a switch that does
  * nothing.
  */
-export const MULTI_TAB_TYPES = ['kpi', 'pipeline', 'flow']
+export const MULTI_TAB_TYPES = ['kpi', 'pipeline', 'flow', 'flipcard']
 
 /** Does "whole widget or only this tab" mean anything on this widget? */
 export function offersScope(widget) {

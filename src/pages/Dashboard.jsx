@@ -172,6 +172,7 @@ import {
   StackedWidget,
 } from '../components/widgets/ComparisonWidgets.jsx'
 import StatGridWidget, { BulletWidget, MoversWidget, WaffleWidget } from '../components/widgets/MetricWidgets.jsx'
+import FlipCardWidget from '../components/widgets/FlipCardWidget.jsx'
 import CalendarHeatWidget, { CohortWidget, GanttWidget } from '../components/widgets/TimeWidgets.jsx'
 import BoxPlotWidget, {
   ProfileWidget,
@@ -247,6 +248,7 @@ function estimateWidgetHeight(type) {
   if (type === 'countdown') return 150
   if (type === 'media') return 220
   if (type === 'stat' || type === 'bullet') return 210
+  if (type === 'flipcard') return 340
   // A row of rings and a band of chevrons are both short and wide; a
   // pyramid needs room for its layers to be worth tapering.
   if (type === 'rings') return 220
@@ -3356,6 +3358,17 @@ export default function Dashboard() {
 
                         {/* --- metrics ------------------------------------ */}
                         {widget.type === 'stat' && <StatGridWidget {...common} dateOrder={dateOrder} />}
+                        {widget.type === 'flipcard' && (
+                          <FlipCardWidget
+                            {...common}
+                            // Its own tab arrives as `rows`, like any other
+                            // widget; a line on another tab reads these.
+                            rowsByTab={ruledTabs?.rows || rowsByLabelFor(widget)}
+                            rawRowsByTab={ruledTabs?.raw || rawRowsByLabel}
+                            dateOrder={dateOrder}
+                            onCrossFilter={drill}
+                          />
+                        )}
                         {widget.type === 'bullet' && <BulletWidget {...common} dateOrder={dateOrder} />}
                         {widget.type === 'movers' && (
                           <MoversWidget {...common} dateOrder={dateOrder} onCrossFilter={drill} />

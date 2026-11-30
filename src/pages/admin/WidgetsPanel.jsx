@@ -112,6 +112,7 @@ import { TOTAL_KINDS } from '../../lib/tableTotals'
 import WidgetControlsEditor from './WidgetControlsEditor.jsx'
 import { ComboEditor, HeatmapEditor, ScatterEditor, StackedEditor } from './ComparisonEditors.jsx'
 import { BulletEditor, MoversEditor, StatGridEditor, WaffleEditor } from './MetricEditors.jsx'
+import FlipCardEditor from './FlipCardEditor.jsx'
 import { ProcessEditor, PyramidEditor, RingsEditor } from './InfographicEditors.jsx'
 import { AgeingEditor, PaceEditor, TileBoardEditor } from './VisualEditors.jsx'
 import { CalendarEditor, CohortEditor, GanttEditor } from './TimeEditors.jsx'
@@ -517,6 +518,9 @@ export default function WidgetsPanel({
               {/* --- metrics --------------------------------------- */}
               {widget.type === 'stat' && (
                 <StatGridEditor widget={widget} cols={cols} tabHeaders={tabHeaders} set={set} />
+              )}
+              {widget.type === 'flipcard' && (
+                <FlipCardEditor widget={widget} cols={cols} tabs={tabs} tabHeaders={tabHeaders} set={set} />
               )}
               {widget.type === 'bullet' && (
                 <BulletEditor widget={widget} cols={cols} tabHeaders={tabHeaders} set={set} />

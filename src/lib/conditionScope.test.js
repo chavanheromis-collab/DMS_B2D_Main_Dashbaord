@@ -77,7 +77,7 @@ test('the choice is only offered where it changes the answer', () => {
   // A widget drawn from ONE list of rows cannot reach its second tab, so
   // "whole widget" there would be a switch that does nothing.
   assert.equal(offersScope({ type: 'chart', tab: 'A', secondaryTab: 'B' }), false)
-  assert.deepEqual(MULTI_TAB_TYPES, ['kpi', 'pipeline', 'flow'])
+  assert.deepEqual(MULTI_TAB_TYPES, ['kpi', 'pipeline', 'flow', 'flipcard'])
 })
 
 // --- a blend ------------------------------------------------------------------

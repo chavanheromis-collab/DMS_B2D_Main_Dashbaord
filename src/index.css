@@ -1993,3 +1993,131 @@ aside.fixed.right-0 {
 .theme-page.theme-dark .page-chrome :where(h1, h2) {
   color: var(--tp-ink);
 }
+
+/* ------------------------------------------------------------------ */
+/* Flip card                                                           */
+/* ------------------------------------------------------------------ */
+/* Scrolling lives on the face's own body: `overflow` on the element that
+   turns would flatten it, and both sides would show at once. */
+.flip-scene {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  perspective: 1200px;
+}
+.flip-inner {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.3, 0.75, 0.25, 1);
+}
+.flip-face {
+  position: absolute;
+  inset: 0;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 6px 18px -10px rgb(15 23 42 / 0.22);
+}
+/* The far side is not just unseen: nothing on it may take a click meant
+   for the side in front. */
+.flip-face[aria-hidden='true'] {
+  pointer-events: none;
+}
+.flip-scroll {
+  scrollbar-width: thin;
+  overscroll-behavior: auto;
+}
+.flip-buttons {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  display: flex;
+}
+/* The sheet both sides are opened on. A dialog, not a widget card, so it is
+   plain white whatever the page is themed. */
+.flip-sheet {
+  background: #fff;
+}
+/* A rubber stamp -- at the foot of the card, beside the figures and never
+   over them. */
+.flip-stamp {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  margin: 0.15rem 0.25rem;
+  padding: 0 0.55rem;
+  border: 3px double currentColor;
+  border-radius: 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: rotate(-4deg);
+}
+.flip-button {
+  display: grid;
+  place-items: center;
+  height: 1.75rem;
+  width: 1.75rem;
+  border-radius: 9999px;
+  opacity: 0.75;
+}
+.flip-button:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.flip-button:focus-visible {
+  opacity: 1;
+  outline: 2px solid currentColor;
+}
+/* Turning is the decoration; the other side is the content. */
+@media (prefers-reduced-motion: reduce) {
+  .flip-inner {
+    transition: none;
+  }
+}
+/* Paper does not turn over: both sides, one under the other. */
+@media print {
+  /* Printing one opened card prints that card and nothing else. */
+  body.flip-printing > *:not(.flip-open) {
+    display: none !important;
+  }
+  body.flip-printing .flip-open {
+    position: static;
+    padding: 0;
+    overflow: visible;
+    background: none;
+    backdrop-filter: none;
+  }
+  body.flip-printing .flip-sheet {
+    max-width: none;
+    padding: 0;
+    box-shadow: none;
+  }
+  /* Both sides on one sheet, the way the form is read. */
+  body.flip-printing .flip-both {
+    grid-template-columns: 1fr 1fr;
+    zoom: 0.8;
+  }
+  .flip-flat {
+    break-inside: avoid;
+  }
+  .flip-scroll {
+    overflow: visible !important;
+  }
+  .flip-scene {
+    height: auto !important;
+    break-inside: avoid;
+  }
+  .flip-inner,
+  .flip-face {
+    position: static;
+    transform: none !important;
+  }
+  .flip-face + .flip-face {
+    margin-top: 0.4rem;
+  }
+}
