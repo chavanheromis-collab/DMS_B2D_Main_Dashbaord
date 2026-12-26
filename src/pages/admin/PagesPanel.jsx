@@ -10,6 +10,16 @@ import { WIDGET_THEMES } from '../../lib/widgetStyle'
 import { PageIcon } from '../../components/PageIcon.jsx'
 import { isDriveUrl, safeImageUrl } from '../../lib/imageUrl'
 import EmojiPicker from './EmojiPicker.jsx'
+import {
+  DEFAULT_EMBED_WIDTH,
+  EMBED_FITS,
+  MAX_EMBED_WIDTH,
+  MIN_EMBED_WIDTH,
+  cleanEmbedUrl,
+  embedHost,
+  embedOf,
+  embedProblem,
+} from '../../lib/embed'
 
 /**
  * Creates and organises the dashboard pages that make up the sidebar.
@@ -76,6 +86,18 @@ export default function PagesPanel({ pages, sources, onSave, onDelete, onOpen })
     onSave(emptyPage(`Page ${pages.length + 1}`, pages.length))
   }
 
+  // A dashboard that already exists somewhere else: paste its link, get a page.
+  const [link, setLink] = useState('')
+  const linkProblem = embedProblem(link, window.location.origin)
+  function addLinkPage() {
+    const url = cleanEmbedUrl(link, window.location.origin)
+    if (!url) return
+    const page = { ...emptyPage(embedHost(url), pages.length), icon: '🌐', embedUrl: url }
+    onSave(page)
+    setLink('')
+    setExpanded(page.id)
+  }
+
   function duplicate(page) {
     // New ids throughout: a copied widget must not share an id with its
     // original, or hiding one in Users & Access would hide both.
@@ -113,6 +135,21 @@ export default function PagesPanel({ pages, sources, onSave, onDelete, onOpen })
           Each page becomes an entry in the sidebar. Give pages the same <strong>group</strong> name to nest them under
           one collapsible heading.
         </p>
+        <div className="flex w-full flex-wrap items-center gap-2 border-t border-slate-200/70 pt-2">
+          <input
+            type="text"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && addLinkPage()}
+            placeholder="Or paste a dashboard link from another web app — https://…"
+            aria-label="Dashboard link from another web app"
+            className="min-w-0 flex-1 basis-72 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+          />
+          <Btn onClick={addLinkPage} disabled={!link.trim() || Boolean(linkProblem)}>
+            <Plus size={13} /> Add as a page
+          </Btn>
+          {linkProblem && <p className="w-full text-[11px] text-amber-700">⚠️ {linkProblem}</p>}
+        </div>
       </div>
 
       {pages.length === 0 && (
@@ -210,12 +247,12 @@ export default function PagesPanel({ pages, sources, onSave, onDelete, onOpen })
  * should not have to leave it to rename it. Same component in both places --
  * two forms for one document would disagree about a field within a month.
  */
-export function PageSettings({ page, pages, sources, onSave, onDraft }) {
+export function PageSettings({ page, pages, sources, onSave, onDraft, startOn = 'basics' }) {
   const [draft, setDraft] = useState(page)
   // Four sections as four buttons. Stacked open they are a form nobody can
   // see the end of, and the Save button that belongs to all four is off the
   // bottom of it.
-  const [part, setPart] = useState('basics')
+  const [part, setPart] = useState(startOn)
   const set = (patch) =>
     setDraft((d) => {
       const next = { ...d, ...patch }
@@ -227,6 +264,8 @@ export function PageSettings({ page, pages, sources, onSave, onDraft }) {
     })
   const dirty = !stableEqual(draft, page)
   const chosen = draft.sourceIds || []
+  const embed = embedOf(draft, window.location.origin)
+  const embedWarning = embedProblem(draft.embedUrl, window.location.origin)
 
   // A page can't be its own parent, and can't be the parent of its own
   // parent -- either would make the tab strip recurse forever. Only pages
@@ -271,6 +310,12 @@ export function PageSettings({ page, pages, sources, onSave, onDraft }) {
             label: 'Spreadsheets',
             badge: chosen.length,
             hint: 'Which sheets this page may read',
+          },
+          {
+            key: 'embed',
+            label: 'Web dashboard',
+            badge: Boolean(embed),
+            hint: 'Show a dashboard from another web app instead of widgets',
           },
         ]}
       />
@@ -516,6 +561,61 @@ export function PageSettings({ page, pages, sources, onSave, onDraft }) {
       </div>
       )}
 
+      {/* --- Another web app's dashboard, as this page ------------------ */}
+      {part === 'embed' && (
+        <div className="space-y-2">
+          <Field
+            label="Dashboard link"
+            hint={
+              embedWarning
+                ? `⚠️ ${embedWarning}`
+                : embed
+                  ? '✓ This page shows that dashboard. Its widgets are kept, and come back if you clear the link.'
+                  : 'Paste the link, or the whole <iframe> code, from the other web app. Leave empty for an ordinary widget page.'
+            }
+          >
+            <TextInput
+              value={draft.embedUrl || ''}
+              onChange={(v) => set({ embedUrl: v })}
+              placeholder="https://…"
+            />
+          </Field>
+          {embed && (
+            <>
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                <Field
+                  label="Fit"
+                  hint="Zoom if the dashboard sits in a narrow column with empty space at the sides. Phones always get its own phone layout."
+                >
+                  <Select value={embed.fit} onChange={(v) => set({ embedFit: v })} options={EMBED_FITS} />
+                </Field>
+                {embed.fit === 'scale' && (
+                  <Field
+                    label="Dashboard width (px)"
+                    hint={`How wide it was designed to be. Smaller zooms in more. ${MIN_EMBED_WIDTH}–${MAX_EMBED_WIDTH}.`}
+                  >
+                    <TextInput
+                      type="number"
+                      value={draft.embedWidth ?? DEFAULT_EMBED_WIDTH}
+                      onChange={(v) => set({ embedWidth: v })}
+                    />
+                  </Field>
+                )}
+              </div>
+              <Toggle
+                checked={embed.bar}
+                onChange={(v) => set({ embedBar: v })}
+                label="Show the title bar above it (admins always see it)"
+              />
+              <p className="rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] text-slate-500">
+                Stays blank? The other web app does not allow itself to be shown inside other sites — that is switched
+                on over there. If the link contains a secret key, treat it as visible to everyone signed in here.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
       {/* A warning about widgets pointing at a sheet that is no longer
           selected belongs to no section: it is a thing that is WRONG, and
           hiding it behind a button is how it stays wrong. */}
@@ -594,6 +694,7 @@ function PageRow({
                   </p>
                   <p className="truncate text-[11px] text-slate-400">
                     {page.group ? `${page.group} · ` : ''}
+                    {embedOf(page, window.location.origin) ? `Web dashboard: ${embedHost(page.embedUrl)} · ` : ''}
                     {(page.widgets || []).length} widgets · {usedSources} source{usedSources === 1 ? '' : 's'}
                     {page.parentId && (
                       <span className="text-indigo-500">
@@ -658,7 +759,15 @@ function PageRow({
                 </div>
               </div>
 
-              {open && <PageSettings page={page} pages={pages} sources={sources} onSave={onSave} />}
+              {open && (
+                <PageSettings
+                  page={page}
+                  pages={pages}
+                  sources={sources}
+                  onSave={onSave}
+                  startOn={page.embedUrl ? 'embed' : 'basics'}
+                />
+              )}
             </div>
   )
 }

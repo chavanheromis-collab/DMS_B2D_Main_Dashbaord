@@ -140,6 +140,8 @@ import WidgetControls from '../components/WidgetControls.jsx'
 import ControlBar from '../components/ControlBar.jsx'
 import { PageIcon } from '../components/PageIcon.jsx'
 import AppShell from '../components/AppShell.jsx'
+import EmbedPage, { EmbedActions, EmbedFrame } from '../components/EmbedPage.jsx'
+import { embedOf } from '../lib/embed'
 import CrossFilterChips from '../components/CrossFilterChips.jsx'
 import WidgetCanvas from '../components/WidgetCanvas.jsx'
 import {
@@ -529,6 +531,14 @@ export default function Dashboard() {
   const access = accessByPage[pageId]
   const canView = canViewPage(access, isAdmin)
 
+  // A page that shows another web app's dashboard instead of widgets, or
+  // null. Only once they may see the page: the link is part of what a grant
+  // gives. See lib/embed.js.
+  const embed = useMemo(() => (canView ? embedOf(page, window.location.origin) : null), [canView, page])
+  const hasEmbed = Boolean(embed)
+  const [embedFull, setEmbedFull] = useState(false)
+  const [embedReload, setEmbedReload] = useState(0)
+  useEffect(() => setEmbedFull(false), [pageId])
 
   // What is on screen: the draft while an admin is designing, the saved
   // design the rest of the time.
@@ -2435,11 +2445,16 @@ export default function Dashboard() {
   // of every scroll.
   useEffect(() => {
     const mark = headerMark.current
-    if (!mark || typeof IntersectionObserver === 'undefined') return undefined
+    if (!mark || typeof IntersectionObserver === 'undefined') {
+      // A page with no header to lose has not lost it: without this, coming
+      // here from a scrolled page kept that page's Filters button.
+      setHeaderGone(false)
+      return undefined
+    }
     const io = new IntersectionObserver(([entry]) => setHeaderGone(!entry.isIntersecting), { threshold: 0 })
     io.observe(mark)
     return () => io.disconnect()
-  }, [pageId])
+  }, [pageId, hasEmbed])
 
   // Scrolling back up to the header answers the question, so the panel that
   // stood in for it should not still be sitting there.
@@ -2641,6 +2656,50 @@ export default function Dashboard() {
         <Printer size={15} />
       </button>
     </>
+  )
+
+  const embedActions = embed && (
+    <EmbedActions
+      embed={embed}
+      extra={
+        realAdmin && (
+          <ViewAsButton
+            current={viewing ? viewAsUid : null}
+            onPick={pickViewAs}
+            selfUid={user?.uid}
+            pageIds={pages.map((p) => p.id)}
+            dashboardName={spaces.find((sp) => sp.id === spaceId)?.name || ''}
+          />
+        )
+      }
+      onReload={() => setEmbedReload((n) => n + 1)}
+      onFullscreen={() => setEmbedFull(true)}
+      onEdit={isAdmin ? () => setEditTarget({ kind: 'page', part: 'embed' }) : undefined}
+    />
+  )
+
+  /** The strip of this page's sub-canvases, on either kind of page. */
+  const canvasTabs = canvas && (
+    <div className="no-print page-chrome page-chrome-surface flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white/80 p-1 backdrop-blur">
+      {canvas.tabs.map((tab) => (
+        <button
+          key={tab.id}
+          onClick={() => navigate(`/d/${tab.id}`)}
+          title={tab.name}
+          className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all ${
+            tab.id === pageId
+              ? 'bg-gradient-to-r from-indigo-500 to-sky-400 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <PageIcon page={tab} size={15} />
+          {/* Which name a tab shows is the page's own choice -- a tab
+              strip has more room than a sidebar entry, so it may opt
+              into the full page title. */}
+          {canvasLabelFor(tab)}
+        </button>
+      ))}
+    </div>
   )
 
   const sourceNames = (page?.sourceIds || [])
@@ -3621,7 +3680,7 @@ export default function Dashboard() {
         pages={visiblePages}
         activePageId={pageId}
         title={page?.name || 'Dashboard'}
-        actions={headerActions}
+        actions={embedActions || headerActions}
         editing={editing && isAdmin}
         onAddPage={isAdmin ? addPageHere : undefined}
         onMovePage={movePage}
@@ -3639,6 +3698,25 @@ export default function Dashboard() {
       >
       {/* Sits above the backdrop layers. The sidebar is z-30 and stays above
           both. */}
+      {embed ? (
+        <EmbedPage
+          page={page}
+          embed={embed}
+          actions={embedActions}
+          tabs={canvasTabs}
+          banner={
+            viewing && <ViewAsBanner person={viewAsDoc} lines={viewAsLines} onStop={() => pickViewAs(null)} />
+          }
+          // An admin keeps the bar whatever the page says: it is the way back
+          // to the setting that hid it.
+          showBar={embed.bar || realAdmin}
+          full={embedFull}
+          onFull={setEmbedFull}
+          reloadKey={`${pageId}:${embedReload}`}
+          paused={editTarget?.kind === 'page'}
+        />
+      ) : (
+      <>
       {/* The notes, offered to whatever is inside as well as drawn here.
           A widget that fills the screen hides this layer, and full screen is
           exactly when somebody is reading closely enough to want it -- so it
@@ -3728,28 +3806,7 @@ export default function Dashboard() {
         </div>
 
         {/* --- Canvas tabs: this page's sub-canvases ---------------------- */}
-        {canvas && (
-          <div className="no-print page-chrome page-chrome-surface flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white/80 p-1 backdrop-blur">
-            {canvas.tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => navigate(`/d/${tab.id}`)}
-                title={tab.name}
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all ${
-                  tab.id === pageId
-                    ? 'bg-gradient-to-r from-indigo-500 to-sky-400 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <PageIcon page={tab} size={15} />
-                {/* Which name a tab shows is the page's own choice -- a tab
-                    strip has more room than a sidebar entry, so it may opt
-                    into the full page title. */}
-                {canvasLabelFor(tab)}
-              </button>
-            ))}
-          </div>
-        )}
+        {canvasTabs}
 
         {/* --- Arrange mode banner ---------------------------------------- */}
         {arranging && (
@@ -3823,6 +3880,14 @@ export default function Dashboard() {
           <div className="card py-10 text-center text-slate-400">
             🔌 No spreadsheet is connected to <strong>{page.name}</strong> yet.
             {isAdmin && ' Connect one in the admin panel.'}
+            {isAdmin && (
+              <button
+                onClick={() => setEditTarget({ kind: 'page', part: 'embed' })}
+                className="mx-auto mt-3 block rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+              >
+                Or show a dashboard from another web app — paste its link
+              </button>
+            )}
           </div>
         )}
 
@@ -4061,6 +4126,8 @@ export default function Dashboard() {
         )}
       </div>
       </NotesLayerProvider>
+      </>
+      )}
 
       {/* --- The header, from wherever you have scrolled to -------------
           A dashboard is long and the controls that decide what it says are
@@ -4126,6 +4193,10 @@ export default function Dashboard() {
                 >
                   {editedItem?.content}
                 </div>
+              ) : embed ? (
+                <div className="h-[80vh] overflow-hidden rounded-xl border border-slate-200 shadow-sm">
+                  <EmbedFrame embed={embed} title={page?.name} />
+                </div>
               ) : (
                 <div
                   className={`page-canvas space-y-3 ${designClass(design)} ${lookClass(look)}`}
@@ -4190,6 +4261,7 @@ export default function Dashboard() {
             {editTarget.kind === 'page' && (
               <PageSettings
                 key={page.id}
+                startOn={editTarget.part}
                 page={savedPage}
                 onDraft={setPageDraft}
                 pages={pages}
